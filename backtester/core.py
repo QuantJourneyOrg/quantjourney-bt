@@ -447,6 +447,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.strategy_name = strategy_name
         self.strategy_type = strategy_type
         self.base_currency = base_currency
+        self._return_weights: pd.DataFrame | None = None
         self.cash_yield_annual = annual_cash_rate(cash_yield_annual)
         self.initial_capital = float(initial_capital)
         self.instruments = [s.strip().upper() for s in (instruments or [])]
@@ -2002,6 +2003,23 @@ class Backtester(SDKClientMixin, ReportingMixin):
             return spec.notional(quantity, price)
         return abs(float(quantity)) * float(price) * float(spec.multiplier) * float(spec.lot_size)
 
+    def exposure_adjusted_benchmark(self, market_returns: pd.Series) -> pd.DataFrame:
+        """Daily market/cash reference matched to the opening equity allocation."""
+        from backtester.engines.benchmark import exposure_adjusted_returns
+
+        if self.execution_mode == "weights" and self.weight_execution == "fast":
+            opening = self._return_weights
+        else:
+            closing = getattr(self.portfolio_data, "exposure_weights", None)
+            opening = None if closing is None else closing.shift(1, fill_value=0.0)
+        if not isinstance(opening, pd.DataFrame) or opening.empty:
+            raise ValueError("run the strategy before calculating the exposure benchmark")
+        if any(
+            self._contract_spec(str(symbol)).asset_class.value != "equity" for symbol in opening
+        ):
+            raise ValueError("the exposure benchmark supports equities only")
+        return exposure_adjusted_returns(opening, market_returns, self.cash_yield_annual)
+
     def _store_accounting_ledger(self, position_values: pd.DataFrame, cash: pd.Series) -> None:
         """Store and validate NAV components, including lightweight test doubles."""
         self.portfolio_data.position_values = position_values.copy()
@@ -2262,6 +2280,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         # RebalanceEngine.actual_weights is the realised/end-of-bar exposure
         # state. return_weights is the beginning-of-bar exposure used for P&L.
         return_weights = getattr(engine, "return_weights", actual_weights)
+        self._return_weights = return_weights
         portfolio_returns = getattr(engine, "portfolio_returns", None)
         if portfolio_returns is None or len(portfolio_returns) == 0:
             portfolio_returns = (return_weights * accounting_returns.fillna(0.0)).sum(axis=1)

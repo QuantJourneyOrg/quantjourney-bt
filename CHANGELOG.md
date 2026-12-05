@@ -3,6 +3,7 @@
 ## 0.14.0 (unreleased)
 
 ### Research tools
+- Compare opening equity exposure with a market and cash reference.
 - Accrue interest on eligible equity cash across execution modes.
 - Preserve share quantities during drawdown cooldowns at every cash rate, including zero.
 
