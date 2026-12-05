@@ -2021,10 +2021,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             units[symbol] = spec.lot_size * spec.multiplier
         return position_loss_duration(self.fill_engine.fill_history, closes, units)
 
-    def exposure_adjusted_benchmark(self, market_returns: pd.Series) -> pd.DataFrame:
-        """Daily market/cash reference matched to the opening equity allocation."""
-        from backtester.engines.benchmark import exposure_adjusted_returns
-
+    def _opening_equity_weights(self) -> pd.DataFrame:
         if self.execution_mode == "weights" and self.weight_execution == "fast":
             opening = self._return_weights
         else:
@@ -2036,7 +2033,47 @@ class Backtester(SDKClientMixin, ReportingMixin):
             self._contract_spec(str(symbol)).asset_class.value != "equity" for symbol in opening
         ):
             raise ValueError("the exposure benchmark supports equities only")
-        return exposure_adjusted_returns(opening, market_returns, self.cash_yield_annual)
+        return opening
+
+    def exposure_adjusted_benchmark(self, market_returns: pd.Series) -> pd.DataFrame:
+        """Daily market/cash reference matched to the opening equity allocation."""
+        from backtester.engines.benchmark import exposure_adjusted_returns
+
+        return exposure_adjusted_returns(
+            self._opening_equity_weights(), market_returns, self.cash_yield_annual
+        )
+
+    def alpha_decomposition(
+        self, market_returns: pd.Series, opening_betas: pd.DataFrame, *, reference_exposure: float
+    ) -> pd.DataFrame:
+        """Attribute daily net equity returns using betas known at the previous close."""
+        from backtester.portfolio.calc.return_decomposition import decompose_equity_returns
+
+        portfolio = self.portfolio_data
+        if portfolio is None or self.instruments_data is None:
+            raise ValueError("run the strategy before calculating attribution")
+        costs = portfolio.total_transaction_costs
+        if not isinstance(costs, pd.Series):
+            raise ValueError("attribution requires recorded transaction costs")
+        opening = self._opening_equity_weights()
+        reference = self.exposure_adjusted_benchmark(market_returns)
+        if self.execution_mode == "weights" and self.weight_execution == "fast":
+            prices = self.instruments_data.get_feature("adj_close")
+        else:
+            prices = self._instrument_price_frame("close", fallback="adj_close")
+        assets = self._compute_accounting_returns(prices).reindex_like(opening)
+        nav = portfolio.net_asset_value
+        previous = nav.shift(1, fill_value=self.initial_capital)
+        return decompose_equity_returns(
+            opening,
+            assets,
+            opening_betas,
+            reference["market_return"],
+            reference["cash_return"],
+            nav / previous - 1,
+            costs / previous,
+            reference_exposure=reference_exposure,
+        )
 
     def _store_accounting_ledger(self, position_values: pd.DataFrame, cash: pd.Series) -> None:
         """Store and validate NAV components, including lightweight test doubles."""

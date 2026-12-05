@@ -190,3 +190,6 @@ sdist docs/randomized-entries.md
 sdist docs/paired-inference.md
 both backtester/portfolio/calc/position_loss_duration.py
 sdist docs/position-loss-duration.md
+both backtester/portfolio/calc/return_decomposition.py
+sdist docs/alpha-decomposition.md
+sdist docs/research-replay.md

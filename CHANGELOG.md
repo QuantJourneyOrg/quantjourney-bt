@@ -3,6 +3,7 @@
 ## 0.14.0 (unreleased)
 
 ### Research tools
+- Reconcile net returns to cash, market exposure, timing, selection, sizing, costs, and residual.
 - Count marked loss sessions for executed long and short equity positions.
 - Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
 - Replay observed and random entry signals with the same strategy rules.
