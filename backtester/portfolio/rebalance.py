@@ -39,11 +39,13 @@ import warnings
 from collections import deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
 
 from backtester.portfolio._time import reindex_time_like
+from backtester.portfolio.accounting.cash_yield import cash_period_returns, validate_cash_book
 
 # One-time warning guards (per process) for known no-op policy fields.
 _WARNED_REBALANCE_AT = False
@@ -282,8 +284,10 @@ class RebalanceEngine:
         policy: RebalancePolicy,
         *,
         periods_per_year: int = 252,
+        cash_yield_annual: Decimal = Decimal(0),
         warn_unsupported: bool = True,
     ):
+        self.cash_yield_annual = cash_yield_annual
         self.policy = policy
         self.periods_per_year = max(int(periods_per_year), 1)
         self.stats: dict = {}
@@ -482,12 +486,14 @@ class RebalanceEngine:
         return 1.0 - total
 
     @classmethod
-    def _drift_with_cash(cls, weights: np.ndarray, returns: np.ndarray) -> np.ndarray:
+    def _drift_with_cash(
+        cls, weights: np.ndarray, returns: np.ndarray, cash_return: float = 0.0
+    ) -> np.ndarray:
         """Drift asset weights while preserving any explicit cash sleeve."""
         clean_weights = np.nan_to_num(weights, nan=0.0, posinf=0.0, neginf=0.0)
         clean_returns = np.nan_to_num(returns, nan=0.0, posinf=0.0, neginf=0.0)
         grown = clean_weights * (1.0 + clean_returns)
-        denominator = cls._cash_sleeve(clean_weights) + float(grown.sum())
+        denominator = cls._cash_sleeve(clean_weights) * (1.0 + cash_return) + float(grown.sum())
         if abs(denominator) <= 1e-12:
             return np.zeros_like(clean_weights)
         return grown / denominator
@@ -651,13 +657,18 @@ class RebalanceEngine:
                 )
 
         # Fast-path for simple calendar-only policies
-        if self._is_simple_policy():
+        if self._is_simple_policy() and not self.cash_yield_annual:
             return self._run_vectorized(target_weights, asset_returns)
 
         dates = target_weights.index
         instruments = target_weights.columns
         n = len(dates)
         m = len(instruments)
+
+        cash_returns = np.zeros(n)
+        if self.cash_yield_annual:
+            validate_cash_book(target_weights)
+            cash_returns = cash_period_returns(dates, self.cash_yield_annual).to_numpy()
 
         # Pre-compute calendar + signal flags (vectorised)
         cal_flags = self._calendar_flags(dates)
@@ -731,7 +742,7 @@ class RebalanceEngine:
                         actual_w[i] = current_w
                         rebal[i] = True
                         turnover_ring.append(float(np.abs(current_w - prev_w).sum()))
-                        day_ret = (prev_w * ret[i]).sum()
+                        day_ret = (prev_w * ret[i]).sum() + (1.0 - prev_w.sum()) * cash_returns[i]
                         portfolio_bar_returns[i] = day_ret
                         nav[i] = nav[i - 1] * (1.0 + day_ret)
                         peak_nav = max(peak_nav, nav[i])
@@ -744,12 +755,13 @@ class RebalanceEngine:
                     cb_active = False
                     force_rebal_next = True  # re-enter on the next bar
                 return_w[i] = current_w
-                actual_w[i] = current_w
                 turnover_ring.append(0.0)
-                day_ret = (current_w * ret[i]).sum()
+                day_ret = (current_w * ret[i]).sum() + (1.0 - current_w.sum()) * cash_returns[i]
                 portfolio_bar_returns[i] = day_ret
                 nav[i] = nav[i - 1] * (1.0 + day_ret) if i > 0 else 1.0
                 peak_nav = max(peak_nav, nav[i])
+                current_w = self._drift_with_cash(current_w, ret[i], cash_returns[i])
+                actual_w[i] = current_w
                 continue
 
             # ── Forced rebalance after cooldown exit ──
@@ -902,14 +914,14 @@ class RebalanceEngine:
             else:
                 period_w = self._clean_vector(current_w)
             return_w[i] = period_w
-            day_ret = (period_w * ret[i]).sum()
+            day_ret = (period_w * ret[i]).sum() + (1.0 - period_w.sum()) * cash_returns[i]
             portfolio_bar_returns[i] = day_ret
             nav[i] = nav[i - 1] * (1.0 + day_ret) if i > 0 else 1.0
             peak_nav = max(peak_nav, nav[i])
 
             if not rebal[i] and i > 0:
                 # DRIFT: w'_j = w_j × (1 + r_j) / (cash + Σ(w_k × (1 + r_k)))
-                current_w = self._drift_with_cash(period_w, ret[i])
+                current_w = self._drift_with_cash(period_w, ret[i], cash_returns[i])
 
             actual_w[i] = current_w
 
@@ -918,6 +930,12 @@ class RebalanceEngine:
         return_weights = pd.DataFrame(return_w, index=dates, columns=instruments)
         rebal_flags = pd.Series(rebal, index=dates, name="rebalance")
         self._set_accounting_outputs(actual_weights, return_weights, rebal_flags, ret)
+
+        if self.cash_yield_annual:
+            self.portfolio_returns = pd.Series(
+                portfolio_bar_returns, index=dates, name="portfolio_return"
+            )
+            self.relative_nav = (1.0 + self.portfolio_returns).cumprod()
 
         # Stats
         rebal_count = int(rebal.sum())

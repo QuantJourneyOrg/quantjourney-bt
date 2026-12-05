@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -81,9 +82,12 @@ class PortfolioLedger:
         instruments: Sequence[str],
         contract_spec_resolver: ContractSpecResolver,
         settlement_currency: str = "USD",
+        cash_yield_annual: Decimal = Decimal(0),
     ) -> None:
+        self.cash: float
         self.initial_cash = float(initial_cash)
         self.instruments = list(instruments)
+        self.cash_yield_annual = cash_yield_annual
         self.settlement_currency = settlement_currency
         self._contract_specs: dict[str, ContractSpec] = {}
 
@@ -99,8 +103,15 @@ class PortfolioLedger:
         self._contract_spec = _validated_contract_spec
         # Validate the complete universe before any fill mutates cash.
         for instrument in self.instruments:
-            self._contract_spec(instrument)
+            spec = self._contract_spec(instrument)
+            if cash_yield_annual and spec.asset_class.value != "equity":
+                raise ValueError("cash yield supports equities only")
         self.reset()
+
+    def accrue_cash_interest(self, period_return: float) -> None:
+        if self.cash < -1e-8 or any(q < -1e-12 for q in self.positions.values()):
+            raise ValueError("cash yield requires a fully funded long-only equity book")
+        self.cash = float(Decimal(str(self.cash)) * (1 + Decimal(str(period_return))))
 
     def reset(self) -> None:
         """Reset all per-run state while preserving configuration."""
