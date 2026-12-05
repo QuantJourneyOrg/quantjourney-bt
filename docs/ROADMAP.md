@@ -43,6 +43,8 @@ survives due diligence.
 
 ## Research tools under review
 
+- [Position loss duration](position-loss-duration.md). Count marked loss sessions for executed long and short equity positions.
+
 - [Paired active-return inference](paired-inference.md). Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
 
 - [Randomized entry benchmark](randomized-entries.md). Replay observed and random entry signals with the same strategy rules.
