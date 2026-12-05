@@ -43,6 +43,8 @@ survives due diligence.
 
 ## Research tools under review
 
+- [Daily equity return attribution](alpha-decomposition.md). Reconcile net returns to cash, market exposure, timing, selection, sizing, costs, and residual.
+
 - [Position loss duration](position-loss-duration.md). Count marked loss sessions for executed long and short equity positions.
 
 - [Paired active-return inference](paired-inference.md). Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
