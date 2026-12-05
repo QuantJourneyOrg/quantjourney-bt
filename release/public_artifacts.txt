@@ -193,3 +193,8 @@ sdist docs/position-loss-duration.md
 both backtester/portfolio/calc/return_decomposition.py
 sdist docs/alpha-decomposition.md
 sdist docs/research-replay.md
+sdist strategies/example_weights_27_cash_yield_benchmark.py
+sdist strategies/example_weights_28_randomized_entries.py
+sdist strategies/example_weights_29_paired_inference.py
+sdist strategies/example_weights_30_return_attribution.py
+sdist strategies/example_weights_31_position_loss_duration.py

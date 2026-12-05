@@ -1,7 +1,7 @@
 # Strategy Examples
 
-This folder contains **51 runnable example strategies** for the QuantJourney
-Backtester — **26 weight-based**, **20 order-based**, and **5 walk-forward /
+This folder contains **56 runnable example strategies** for the QuantJourney
+Backtester — **31 weight-based**, **20 order-based**, and **5 walk-forward /
 optimization** examples. Each file is a complete, self-contained template: copy
 the one closest to your idea, change the rule, and you are testing your own
 strategy in minutes.
@@ -38,7 +38,7 @@ Naming: `example_<mode>_<NN>_<name>.py`, where mode is `weights`, `orders`, or
 
 ---
 
-## Weight-based strategies (26)
+## Weight-based strategies (31)
 
 Portfolio thinking — produce target weights, let the rebalance engine (and any
 risk overlay) trade them. Includes long/cash, market-neutral long/short, and
@@ -72,6 +72,11 @@ risk-overlay templates.
 | W24 | FX Cross-Sectional Momentum | Long strongest / short weakest XXX/USD pair; monthly | [source](./example_weights_24_fx_cross_sectional_momentum.py) | [view](https://backtester.quantjourney.cloud/strategies/example-weights-24-fx-cross-sectional-momentum) |
 | W25 | Continuous Futures Trend Proxy | Diversified long/short trend on provider continuous series | [source](./example_weights_25_continuous_futures_trend.py) | [view](https://backtester.quantjourney.cloud/strategies/example-weights-25-continuous-futures-trend) |
 | W26 | Saved Sentiment Replay | Hold after a usable positive observation; shared time alignment and provenance | [source](./example_weights_26_adanos_observations.py) | Empty sample or own archive |
+| W27 | Cash Yield + Matched Benchmark | Trend rule with an assumed cash rate; compare with a market/cash mix at the same opening exposure | [source](./example_weights_27_cash_yield_benchmark.py) | Sample or local replay; see [guide](../docs/exposure-benchmark.md) |
+| W28 | Randomized Entry Benchmark | Crossover entries against random entries with the same exits, sizing and costs | [source](./example_weights_28_randomized_entries.py) | Sample or local replay; see [guide](../docs/randomized-entries.md) |
+| W29 | Paired Bootstrap Test | Mean daily return above the matched benchmark; block-bootstrap interval and p-value | [source](./example_weights_29_paired_inference.py) | Sample or local replay; see [guide](../docs/paired-inference.md) |
+| W30 | Daily Return Attribution | Cash, fixed market allocation, timing, selection, sizing and costs; reference sensitivity | [source](./example_weights_30_return_attribution.py) | Sample or local replay; see [guide](../docs/alpha-decomposition.md) |
+| W31 | Position Loss Duration | Sessions each executed position spent below its average entry cost | [source](./example_weights_31_position_loss_duration.py) | Sample or local replay; see [guide](../docs/position-loss-duration.md) |
 
 The long/short examples (W13–W16) are market-neutral; short borrow/financing is
 not modeled (a documented research approximation).
@@ -79,6 +84,11 @@ not modeled (a documented research approximation).
 W23-W25 are price-return research proxies. They do not apply FX lots or futures
 multipliers to PnL and do not model financing, margin, or controlled futures
 rolls.
+
+W27-W31 apply the 0.14.0 research checks to AAPL and ABBV in 2020. They use
+deterministic sample prices by default; pass `--data-file` for a local price
+file in the [local data format](../_docs/local-csv.md). Sample prices are
+synthetic, so their research results demonstrate the calls, not a market finding.
 
 ### Saved observations: sentiment and other sources
 

@@ -10,6 +10,9 @@
 - Compare opening equity exposure with a market and cash reference.
 - Accrue interest on eligible equity cash across execution modes.
 
+### Examples
+- Add W27-W31: one runnable example for each research check, with sample or local prices.
+
 ## 0.13.1 - 2026-11-04
 
 ### Added

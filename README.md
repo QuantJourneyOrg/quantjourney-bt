@@ -327,7 +327,7 @@ use `skills/qj-strategy-reviewer/SKILL.md`; to make sense of the output, use
 
 ## Quick Start
 
-For a full catalog of all 51 example strategies — each with a one-line
+For a full catalog of all 56 example strategies — each with a one-line
 description, source links and available result links — see
 [strategies/README.md](strategies/README.md) or the summary below.
 
@@ -398,11 +398,11 @@ without printing a Python traceback.
 
 ## Strategy Catalog
 
-The repository ships **51 runnable example strategies** — 26 weight-based, 20
+The repository ships **56 runnable example strategies** — 31 weight-based, 20
 order-based, and 5 walk-forward / optimization. Source and available result
 links are in the [full catalog](strategies/README.md); a summary follows.
 
-**Weight-based (26)** — target-weight portfolios, market-neutral long/short, and risk overlays:
+**Weight-based (31)** — target-weight portfolios, market-neutral long/short, and risk overlays:
 
 | # | Strategy | Idea | Code | Results |
 |:--|:--|:--|:--|:--|
@@ -432,6 +432,11 @@ links are in the [full catalog](strategies/README.md); a summary follows.
 | W24 | FX Cross-Sectional Momentum | Long strongest / short weakest XXX/USD pair; monthly | [source](strategies/example_weights_24_fx_cross_sectional_momentum.py) | [view](https://backtester.quantjourney.cloud/strategies/example-weights-24-fx-cross-sectional-momentum) |
 | W25 | Continuous Futures Trend Proxy | Diversified long/short trend on provider continuous series | [source](strategies/example_weights_25_continuous_futures_trend.py) | [view](https://backtester.quantjourney.cloud/strategies/example-weights-25-continuous-futures-trend) |
 | W26 | Saved Sentiment Replay | Hold after a usable positive observation; shared availability and provenance | [source](strategies/example_weights_26_adanos_observations.py) | Local replay; see [guide](_docs/observations.md) |
+| W27 | Cash Yield + Matched Benchmark | Trend rule with an assumed cash rate; compare with a market/cash mix at the same opening exposure | [source](strategies/example_weights_27_cash_yield_benchmark.py) | Sample or local replay; see [guide](docs/exposure-benchmark.md) |
+| W28 | Randomized Entry Benchmark | Crossover entries against random entries with the same exits, sizing and costs | [source](strategies/example_weights_28_randomized_entries.py) | Sample or local replay; see [guide](docs/randomized-entries.md) |
+| W29 | Paired Bootstrap Test | Mean daily return above the matched benchmark; block-bootstrap interval and p-value | [source](strategies/example_weights_29_paired_inference.py) | Sample or local replay; see [guide](docs/paired-inference.md) |
+| W30 | Daily Return Attribution | Cash, fixed market allocation, timing, selection, sizing and costs; reference sensitivity | [source](strategies/example_weights_30_return_attribution.py) | Sample or local replay; see [guide](docs/alpha-decomposition.md) |
+| W31 | Position Loss Duration | Sessions each executed position spent below its average entry cost | [source](strategies/example_weights_31_position_loss_duration.py) | Sample or local replay; see [guide](docs/position-loss-duration.md) |
 
 W23-W25 are price-return research proxies. They do not apply FX lots or futures
 multipliers to PnL and do not model financing, margin, or controlled futures
