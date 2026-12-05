@@ -75,19 +75,29 @@ def test_idle_cash_drift_preserves_quantity_and_zero_rate():
         np.testing.assert_allclose(engine.relative_nav, 1.0)
 
 
-def test_halved_book_keeps_shares_during_cooldown():
+@pytest.mark.parametrize("rate", [0.0, 1e-9, 0.0365])
+def test_halved_book_keeps_shares_during_cooldown(rate):
     dates = pd.bdate_range("2024-01-02", periods=7)
     weights = pd.DataFrame({"AAPL": [0.8] * 7}, index=dates)
     returns = pd.DataFrame({"AAPL": [0.0, -0.3, 0.0, 0.1, 0.05, 0.0, 0.0]}, index=dates)
     policy = RebalancePolicy(
         frequency="D",
-        max_drawdown_trigger=0.1,
+        max_drawdown_trigger=-0.1,
         max_drawdown_action="halve",
         circuit_breaker_cooldown_days=3,
     )
-    engine = RebalanceEngine(policy, cash_yield_annual=annual_cash_rate(0.0365))
+    engine = RebalanceEngine(policy, cash_yield_annual=annual_cash_rate(rate))
     actual, flags = engine.run(weights, returns)
     prices = (1 + returns.AAPL).cumprod()
     shares = actual.AAPL * engine.relative_nav / prices
-    assert not flags.iloc[3] and not flags.iloc[4]
-    np.testing.assert_allclose(shares.iloc[2:5], shares.iloc[2], rtol=1e-12)
+    assert engine.stats["circuit_breaker_count"] == 1
+    assert actual.AAPL.iloc[2] == pytest.approx(0.4)
+    assert flags.iloc[2:7].tolist() == [True, False, False, False, True]
+    np.testing.assert_allclose(shares.iloc[2:6], shares.iloc[2], rtol=1e-12)
+
+    cash = engine.relative_nav.iloc[2] * (1 - actual.AAPL.iloc[2])
+    for i in range(3, 6):
+        days = (dates[i] - dates[i - 1]).days
+        cash *= 1 + rate * days / 365
+        expected_nav = shares.iloc[2] * prices.iloc[i] + cash
+        assert engine.relative_nav.iloc[i] == pytest.approx(expected_nav, rel=1e-12)

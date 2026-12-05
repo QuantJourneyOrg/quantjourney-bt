@@ -4,6 +4,7 @@
 
 ### Research tools
 - Accrue interest on eligible equity cash across execution modes.
+- Preserve share quantities during drawdown cooldowns at every cash rate, including zero.
 
 ## 0.13.1 - 2026-11-04
 

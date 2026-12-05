@@ -760,8 +760,7 @@ class RebalanceEngine:
                 portfolio_bar_returns[i] = day_ret
                 nav[i] = nav[i - 1] * (1.0 + day_ret) if i > 0 else 1.0
                 peak_nav = max(peak_nav, nav[i])
-                if self.cash_yield_annual:
-                    current_w = self._drift_with_cash(current_w, ret[i], cash_returns[i])
+                current_w = self._drift_with_cash(current_w, ret[i], cash_returns[i])
                 actual_w[i] = current_w
                 continue
 
