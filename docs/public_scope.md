@@ -6,6 +6,7 @@ documents what ships here versus what is provided by the hosted platform.
 
 ## Included in this repository (Apache-2.0)
 
+- [Interest on uninvested cash](cash-yield.md). Accrue interest on eligible equity cash across execution modes.
 - Deterministic backtesting engine: portfolio accounting, order lifecycle
   (market, limit, stop, stop-limit, trailing, bracket, OCO), rebalancing
   modes, transaction-cost and slippage models.

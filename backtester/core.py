@@ -46,6 +46,7 @@ from backtester.execution.contract_spec import (
 from backtester.mixins.reporting import ReportingMixin
 from backtester.mixins.sdk_client import SDKClientMixin
 from backtester.portfolio._time import normalize_time_index_like
+from backtester.portfolio.accounting.cash_yield import annual_cash_rate
 from backtester.version import __version__ as BACKTESTER_VERSION
 
 if TYPE_CHECKING:
@@ -326,6 +327,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         lite_init: bool = False,  # skip throwaway validation/metrics in data init (saves ~600ms)
         strict_reporting: bool | None = None,
         strict_data_fetch: bool | None = None,
+        cash_yield_annual: float = 0.0,
         allow_partial_data: bool = False,
         **kwargs: Any,
     ) -> None:
@@ -445,6 +447,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.strategy_name = strategy_name
         self.strategy_type = strategy_type
         self.base_currency = base_currency
+        self.cash_yield_annual = annual_cash_rate(cash_yield_annual)
         self.initial_capital = float(initial_capital)
         self.instruments = [s.strip().upper() for s in (instruments or [])]
         if backtest_period is None:
@@ -1723,6 +1726,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             )
 
         ledger = PortfolioLedger(
+            cash_yield_annual=self.cash_yield_annual,
             initial_cash=self.initial_capital,
             instruments=instruments,
             contract_spec_resolver=self._contract_spec,
@@ -1853,6 +1857,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             )
 
         ledger = PortfolioLedger(
+            cash_yield_annual=self.cash_yield_annual,
             initial_cash=self.initial_capital,
             instruments=instruments,
             contract_spec_resolver=self._contract_spec,
@@ -2221,8 +2226,13 @@ class Backtester(SDKClientMixin, ReportingMixin):
         # NaNs in the returns frame mark instruments as unavailable, so
         # passing accounting_returns keeps rebalancing INTO an asset blocked
         # during its gap while making the bridged resume-bar return visible.
+        if self.cash_yield_annual and any(
+            self._contract_spec(symbol).asset_class.value != "equity" for symbol in close.columns
+        ):
+            raise ValueError("cash yield supports equities only")
         engine = RebalanceEngine(
             self._rebalance_policy,
+            cash_yield_annual=self.cash_yield_annual,
             periods_per_year=getattr(self.portfolio_data, "periods_per_year", 252),
         )
         actual_weights, rebal_flags = engine.run(

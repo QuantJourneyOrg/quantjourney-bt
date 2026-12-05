@@ -182,3 +182,5 @@ both backtester/observations/__init__.py
 both backtester/observations/adanos.py
 sdist strategies/example_weights_26_adanos_observations.py
 sdist _docs/observations.md
+both backtester/portfolio/accounting/cash_yield.py
+sdist docs/cash-yield.md

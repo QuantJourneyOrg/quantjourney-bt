@@ -27,7 +27,7 @@ survives due diligence.
   returns realized, and splits handled on position quantities - separating
   price return from total return in an auditable way.
 - **Financing, borrow, and margin.** Short borrow fees, funding on leverage,
-  interest on cash, and margin modeling - so long/short and futures research
+  and margin modeling - so long/short and futures research
   reflects the cost of carry instead of omitting it. This closes the borrow and
   financing assumptions noted in the README limitations.
 - **Multi-currency accounting.** Converting non-base-currency positions and PnL
@@ -40,6 +40,10 @@ survives due diligence.
 - **Cross-sectional and factor tooling.** First-class helpers for ranking,
   neutralizing, and combining signals across a universe, building on the
   weight-mode long/short examples.
+
+## Research tools under review
+
+- [Interest on uninvested cash](cash-yield.md). Accrue interest on eligible equity cash across execution modes.
 
 ## Validation
 

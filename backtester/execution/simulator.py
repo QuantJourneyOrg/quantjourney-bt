@@ -26,6 +26,7 @@ from backtester.execution.order_types import (
     OrderStatus,
     OrderType,
 )
+from backtester.portfolio.accounting.cash_yield import cash_period_returns
 from backtester.portfolio.accounting.ledger import LedgerResult, PortfolioLedger
 from backtester.risk.pre_trade import PreTradeRisk
 
@@ -86,6 +87,11 @@ class ExecutionSimulator:
         instruments = list(close.columns)
         all_dates = close.index
         self.ledger.prepare_history(all_dates)
+        cash_returns = (
+            cash_period_returns(all_dates, self.ledger.cash_yield_annual).to_numpy()
+            if self.ledger.cash_yield_annual
+            else None
+        )
 
         # Align once, then use positional ndarray access inside the hot loop.
         # Bulk ``.loc`` preserves the previous fail-closed behavior for
@@ -120,6 +126,8 @@ class ExecutionSimulator:
 
         try:
             for row, date in enumerate(all_dates):
+                if cash_returns is not None:
+                    self.ledger.accrue_cash_interest(cash_returns[row])
                 bars: dict[str, BarData] = {}
                 self._current_prices = {}
                 for column, instrument in enumerate(instruments):
@@ -151,6 +159,8 @@ class ExecutionSimulator:
                         if on_fill is not None:
                             on_fill(fill, accounting.trade_notional)
 
+                if cash_returns is not None:
+                    self.ledger.accrue_cash_interest(0.0)  # Validate the post-fill book.
                 self._current_nav, position_values = self.ledger.mark_to_market(
                     self._current_prices
                 )

@@ -1,5 +1,10 @@
 # QuantJourney Backtester Changelog
 
+## 0.14.0 (unreleased)
+
+### Research tools
+- Accrue interest on eligible equity cash across execution modes.
+
 ## 0.13.1 - 2026-11-04
 
 ### Added

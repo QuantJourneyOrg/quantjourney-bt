@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from backtester.version import __version__ as BACKTESTER_VERSION
 
@@ -184,6 +185,11 @@ class ReportingMixin:
         """Build machine-readable metadata saved next to report results."""
         benchmark = getattr(self, "_benchmark", {}) or {}
         period = getattr(self, "backtest_period", None)
+        cash = getattr(getattr(self, "portfolio_data", None), "cash", None)
+        rate = float(getattr(self, "cash_yield_annual", 0))
+        no_credit = None
+        if isinstance(cash, pd.Series) and len(cash):
+            no_credit = int((cash.iloc[:-1] <= 0).sum()) if rate else len(cash) - 1
         return {
             "backtester_version": BACKTESTER_VERSION,
             "package_name": "quantjourney-bt",
@@ -191,6 +197,11 @@ class ReportingMixin:
             "strategy_type": getattr(self, "strategy_type", None),
             "base_currency": getattr(self, "base_currency", None),
             "initial_capital": getattr(self, "initial_capital", None),
+            "cash_yield_annual": rate,
+            "cash_yield_day_count": "ACT/365 Fixed",
+            "cash_intervals_without_credit": no_credit,
+            "financing_model": "none",
+            "borrow_model": "none",
             "instruments": list(getattr(self, "instruments", []) or []),
             "backtest_period": {
                 "start": getattr(period, "start", None),
