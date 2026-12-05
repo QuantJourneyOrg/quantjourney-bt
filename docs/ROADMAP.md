@@ -43,6 +43,8 @@ survives due diligence.
 
 ## Research tools under review
 
+- [Randomized entry benchmark](randomized-entries.md). Replay observed and random entry signals with the same strategy rules.
+
 - [Exposure-adjusted benchmark](exposure-benchmark.md). Compare opening equity exposure with a market and cash reference.
 
 - [Interest on uninvested cash](cash-yield.md). Accrue interest on eligible equity cash across execution modes.

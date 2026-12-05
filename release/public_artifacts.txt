@@ -185,3 +185,5 @@ sdist _docs/observations.md
 both backtester/portfolio/accounting/cash_yield.py
 sdist docs/cash-yield.md
 sdist docs/exposure-benchmark.md
+both backtester/engines/random_entries.py
+sdist docs/randomized-entries.md
