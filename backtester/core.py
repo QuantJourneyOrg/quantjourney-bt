@@ -2003,6 +2003,24 @@ class Backtester(SDKClientMixin, ReportingMixin):
             return spec.notional(quantity, price)
         return abs(float(quantity)) * float(price) * float(spec.multiplier) * float(spec.lot_size)
 
+    def position_loss_duration(self) -> pd.DataFrame:
+        """Summarize marked loss duration for executed equity positions."""
+        from backtester.portfolio.calc.position_loss_duration import position_loss_duration
+
+        if self.fill_engine is None:
+            raise ValueError("position loss duration requires an order execution path")
+        if getattr(self.portfolio_data, "exposure_weights", None) is None:
+            raise ValueError("run the strategy before calculating position loss duration")
+        closes = self._instrument_price_frame("close", fallback="adj_close")
+        units = {}
+        for column in closes:
+            symbol = str(column)
+            spec = self._contract_spec(symbol)
+            if spec.asset_class.value != "equity" or spec.inverse:
+                raise ValueError("position loss duration supports linear equity contracts only")
+            units[symbol] = spec.lot_size * spec.multiplier
+        return position_loss_duration(self.fill_engine.fill_history, closes, units)
+
     def exposure_adjusted_benchmark(self, market_returns: pd.Series) -> pd.DataFrame:
         """Daily market/cash reference matched to the opening equity allocation."""
         from backtester.engines.benchmark import exposure_adjusted_returns
