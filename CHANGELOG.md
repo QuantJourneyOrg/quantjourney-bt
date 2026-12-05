@@ -11,6 +11,9 @@
 - Accrue interest on eligible equity cash across execution modes.
 - Preserve share quantities during drawdown cooldowns at every cash rate, including zero.
 
+### Examples
+- Add W27-W31: one runnable example for each research check, with sample or local prices.
+
 ## 0.13.1 - 2026-11-04
 
 ### Added
