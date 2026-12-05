@@ -3,6 +3,7 @@
 ## 0.14.0 (unreleased)
 
 ### Research tools
+- Compare opening equity exposure with a market and cash reference.
 - Accrue interest on eligible equity cash across execution modes.
 
 ## 0.13.1 - 2026-11-04

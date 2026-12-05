@@ -9,6 +9,7 @@ Copyright (c) 2026 QuantJourney.
 Licensed under the Apache License 2.0.
 """
 
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
@@ -316,3 +317,29 @@ def active_return(
     strat_ann = (1 + strat_total) ** (1 / years) - 1
     bench_ann = (1 + bench_total) ** (1 / years) - 1
     return (strat_ann - bench_ann) * 100
+
+
+def exposure_adjusted_returns(
+    opening_weights: pd.DataFrame, market_returns: pd.Series, annual_rate: Decimal = Decimal(0)
+) -> pd.DataFrame:
+    """Compare a fully funded long-only equity book with a daily market/cash mix."""
+    from backtester.portfolio.accounting.cash_yield import cash_period_returns, validate_cash_book
+
+    if not isinstance(opening_weights.index, pd.DatetimeIndex) or opening_weights.empty:
+        raise ValueError("opening_weights must contain dated daily holdings")
+    if not market_returns.index.is_unique or not opening_weights.columns.is_unique:
+        raise ValueError("duplicate market dates or weight columns")
+    market = market_returns.reindex(opening_weights.index).astype(float)
+    if not np.isfinite(market).all() or (market < -1).any():
+        raise ValueError("supply a finite market return for every portfolio session")
+    validate_cash_book(opening_weights)
+    exposure = opening_weights.sum(axis=1)
+    cash = cash_period_returns(opening_weights.index, annual_rate)
+    return pd.DataFrame(
+        {
+            "opening_exposure": exposure,
+            "market_return": market,
+            "cash_return": cash,
+            "benchmark_return": exposure * market + (1 - exposure) * cash,
+        }
+    )
