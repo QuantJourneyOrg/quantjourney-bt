@@ -3,6 +3,7 @@
 ## 0.14.0 (unreleased)
 
 ### Research tools
+- Replay observed and random entry signals with the same strategy rules.
 - Compare opening equity exposure with a market and cash reference.
 - Accrue interest on eligible equity cash across execution modes.
 
