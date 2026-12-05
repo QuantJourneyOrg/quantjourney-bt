@@ -43,6 +43,8 @@ survives due diligence.
 
 ## Research tools under review
 
+- [Paired active-return inference](paired-inference.md). Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
+
 - [Randomized entry benchmark](randomized-entries.md). Replay observed and random entry signals with the same strategy rules.
 
 - [Exposure-adjusted benchmark](exposure-benchmark.md). Compare opening equity exposure with a market and cash reference.

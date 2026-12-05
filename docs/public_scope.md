@@ -9,6 +9,7 @@ documents what ships here versus what is provided by the hosted platform.
 - [Interest on uninvested cash](cash-yield.md). Accrue interest on eligible equity cash across execution modes.
 - [Exposure-adjusted benchmark](exposure-benchmark.md). Compare opening equity exposure with a market and cash reference.
 - [Randomized entry benchmark](randomized-entries.md). Replay observed and random entry signals with the same strategy rules.
+- [Paired active-return inference](paired-inference.md). Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
 - Deterministic backtesting engine: portfolio accounting, order lifecycle
   (market, limit, stop, stop-limit, trailing, bracket, OCO), rebalancing
   modes, transaction-cost and slippage models.

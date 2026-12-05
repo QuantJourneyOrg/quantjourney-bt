@@ -90,6 +90,25 @@ def compute_composite_metrics(
     }
 
 
+def stationary_bootstrap_indices(
+    length: int, rng: np.random.Generator, mean_block: int
+) -> np.ndarray:
+    """One stationary-bootstrap path (Politis & Romano, 1994) of positions 0..length-1.
+
+    Blocks start with probability 1 / mean_block, wrap around, and keep short-range
+    autocorrelation. Draw order: restart flags, then anchors (callers that need the
+    same numbers for the same seed rely on it).
+    """
+    pos = np.arange(length)
+    restarts = rng.random(length) < 1.0 / max(int(mean_block), 1)
+    restarts[0] = True
+    starts = rng.integers(0, length, size=length)
+    # Index of the most recent block start for each position, then walk forward from
+    # that block's random anchor (wrap-around).
+    last_restart = np.maximum.accumulate(np.where(restarts, pos, -1))
+    return (starts[last_restart] + (pos - last_restart)) % length
+
+
 def bootstrap_sharpe_ci(
     returns: pd.Series,
     *,
@@ -127,23 +146,76 @@ def bootstrap_sharpe_ci(
 
     rng = np.random.default_rng(seed)
     expected_block = max(1, int(round(math.sqrt(t))))
-    p_restart = 1.0 / expected_block
     rfr_daily = risk_free_rate / trading_days
     ann = math.sqrt(trading_days)
-    pos = np.arange(t)
 
     sharpes = np.empty(n_resamples, dtype=float)
     for i in range(n_resamples):
-        restarts = rng.random(t) < p_restart
-        restarts[0] = True
-        starts = rng.integers(0, t, size=t)
-        # Index of the most recent block start for each position, then
-        # walk forward from that block's random anchor (wrap-around).
-        last_restart = np.maximum.accumulate(np.where(restarts, pos, -1))
-        idx = (starts[last_restart] + (pos - last_restart)) % t
-        sample = r[idx]
+        sample = r[stationary_bootstrap_indices(t, rng, expected_block)]
         sd = sample.std(ddof=1)
         sharpes[i] = ((sample.mean() - rfr_daily) / sd * ann) if sd > 0 else 0.0
 
     lo, hi = np.percentile(sharpes, [5.0, 95.0])
     return float(lo), float(hi)
+
+
+def paired_active_return_test(
+    strategy: pd.Series,
+    benchmark: pd.Series,
+    *,
+    seed: int,
+    draws: int = 1999,
+    confidence: float = 0.95,
+    mean_block: int | None = None,
+) -> dict[str, float | int]:
+    """Two-sided centered stationary bootstrap for the daily arithmetic mean difference."""
+    if draws < 2 or not 0 < confidence < 1:
+        raise ValueError("require at least two draws and 0 < confidence < 1")
+    for leg in (strategy, benchmark):
+        index = leg.index
+        if (
+            not isinstance(index, pd.DatetimeIndex)
+            or index.hasnans
+            or not index.is_unique
+            or not index.is_monotonic_increasing
+            or not index.normalize().is_unique
+        ):
+            raise ValueError("supply one observation per ordered daily session")
+    common = strategy.index.intersection(benchmark.index)
+    if len(common) < 20:
+        raise ValueError("at least 20 paired daily returns are required")
+    for leg in (strategy, benchmark):
+        if not leg.loc[common[0] : common[-1]].index.equals(common):
+            raise ValueError("an internal session is missing from one return series")
+    excess = (strategy.loc[common] - benchmark.loc[common]).to_numpy(dtype=float)
+    if not np.isfinite(excess).all():
+        raise ValueError("paired returns must be finite")
+    n = len(excess)
+    block = round(math.sqrt(n)) if mean_block is None else mean_block
+    if not isinstance(block, int) or not 1 <= block < n:
+        raise ValueError("mean_block must be an integer between 1 and sample length minus one")
+    estimate = float(excess.mean())
+    if np.ptp(excess) == 0 and estimate != 0:
+        raise ValueError("constant nonzero differences have no estimable sampling variability")
+    rng = np.random.default_rng(seed)
+    deviations = np.empty(draws)
+    centered = excess - estimate
+    for i in range(draws):
+        indices = stationary_bootstrap_indices(n, rng, block)
+        deviations[i] = centered[indices].mean()
+    tail = (1 - confidence) / 2
+    low, high = np.quantile(deviations, [tail, 1 - tail])
+    extremes = np.count_nonzero(np.abs(deviations) >= abs(estimate))
+    return dict(
+        mean_active_return=estimate,
+        lower=float(estimate - high),
+        upper=float(estimate - low),
+        p_value=float((1 + extremes) / (1 + draws)),
+        confidence=confidence,
+        observations=n,
+        dropped_strategy=len(strategy) - n,
+        dropped_benchmark=len(benchmark) - n,
+        mean_block=block,
+        seed=seed,
+        draws=draws,
+    )

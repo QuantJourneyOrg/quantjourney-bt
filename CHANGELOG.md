@@ -3,6 +3,7 @@
 ## 0.14.0 (unreleased)
 
 ### Research tools
+- Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
 - Replay observed and random entry signals with the same strategy rules.
 - Compare opening equity exposure with a market and cash reference.
 - Accrue interest on eligible equity cash across execution modes.
