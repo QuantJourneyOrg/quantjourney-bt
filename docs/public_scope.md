@@ -12,6 +12,16 @@ documents what ships here versus what is provided by the hosted platform.
 - [Paired active-return inference](paired-inference.md). Estimate a daily active-return interval and a two-sided block-bootstrap p-value.
 - [Position loss duration](position-loss-duration.md). Count marked loss sessions for executed long and short equity positions.
 - [Daily equity return attribution](alpha-decomposition.md). Reconcile net returns to cash, market exposure, timing, selection, sizing, costs, and residual.
+- [Romano-Wolf stepdown](multiple-testing.md). Family-corrected p-values for many strategy variants from one joint block bootstrap.
+- [Monte Carlo permutation test](permutation-test.md). Rank a strategy, or a whole search, against shifted weights or scrambled prices.
+- [Block-bootstrap Monte Carlo](monte-carlo-bootstrap.md). Stationary-bootstrap ranges for total return, drawdown and loss thresholds.
+- [Parameter robustness](parameter-robustness.md). In-sample and out-of-sample parameter surfaces with rank and plateau measures.
+- [Round trips with MAE and MFE](round-trips.md). FIFO trade matching with excursions measured after the fill.
+- [Crisis-period analysis](crisis-analysis.md). Return, volatility, drawdown, Sharpe ratio and beta in named crisis windows, with a bundled period table. Numbers only; the crisis plot pack is on the hosted platform.
+- [Factor attribution](factor-attribution.md). Least-squares factor betas, alpha and per-period factor contributions (point estimates).
+- [Exposures and turnover](exposures-turnover.md). Market value, long and short exposure, dollar turnover and volume participation.
+- [Liquidity measures](liquidity.md). Amihud illiquidity, average daily range and zero-return days.
+- [Stress scenarios](stress-scenarios.md). Historical windows and additive or multiplicative shocks.
 - Deterministic backtesting engine: portfolio accounting, order lifecycle
   (market, limit, stop, stop-limit, trailing, bracket, OCO), rebalancing
   modes, transaction-cost and slippage models.
@@ -21,7 +31,7 @@ documents what ships here versus what is provided by the hosted platform.
   folds with explicit pre-OOS purging; fail-closed date-bounded refits; grid
   search and Optuna (TPE); deflated Sharpe with effective-trial reporting;
   rolling top-K rank stability and overfit-ratio interpretation.
-- 56 example strategies (31 weights-based, 20 order-based, 5 walk-forward)
+- 66 example strategies (41 weights-based, 20 order-based, 5 walk-forward)
   with sample modes that require no account. W26 uses an explicitly empty
   observation archive by default; non-empty replay requires supplied observations.
 - Static report generation: metrics, PNG chart pack, and a static HTML
@@ -35,7 +45,7 @@ documents what ships here versus what is provided by the hosted platform.
 - Market data warehouse and authenticated data APIs.
 - Interactive dashboards and hosted report sharing.
 - PDF factsheets, narrative report generation, and extended diagnostic
-  plot packs (crisis analysis, trade blotter, execution traces).
+  plot packs (crisis charts, trade blotter, execution traces).
 - Data ingestion, scheduling, and platform orchestration.
 
 The split is intentional: everything needed to run, validate, and trust a

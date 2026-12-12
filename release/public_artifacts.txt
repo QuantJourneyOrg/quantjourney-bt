@@ -198,3 +198,68 @@ sdist strategies/example_weights_28_randomized_entries.py
 sdist strategies/example_weights_29_paired_inference.py
 sdist strategies/example_weights_30_return_attribution.py
 sdist strategies/example_weights_31_position_loss_duration.py
+
+# Research toolkit 1/10: Romano-Wolf stepdown
+both backtester/validation/__init__.py
+both backtester/validation/multiple_testing.py
+sdist docs/multiple-testing.md
+sdist strategies/example_weights_32_multiple_testing.py
+sdist _docs/multiple-testing.md
+
+# Research toolkit 2/10: Monte Carlo permutation test
+both backtester/validation/mcpt.py
+both backtester/validation/permutation.py
+sdist docs/permutation-test.md
+sdist strategies/example_weights_33_permutation_test.py
+sdist _docs/permutation-test.md
+
+# Research toolkit 3/10: Monte Carlo bootstrap
+both backtester/portfolio/calc/montecarlo.py
+sdist docs/monte-carlo-bootstrap.md
+sdist strategies/example_weights_34_monte_carlo_bootstrap.py
+sdist _docs/monte-carlo-bootstrap.md
+
+# Research toolkit 4/10: parameter robustness
+both backtester/research/__init__.py
+both backtester/research/evaluation.py
+both backtester/walkforward/statistics/parameter_topology.py
+sdist docs/parameter-robustness.md
+sdist strategies/example_weights_35_parameter_robustness.py
+sdist _docs/parameter-robustness.md
+
+# Research toolkit 5/10: round trips
+both backtester/portfolio/calc/round_trips.py
+sdist docs/round-trips.md
+sdist strategies/example_weights_36_round_trips.py
+sdist _docs/round-trips.md
+
+# Research toolkit 6/10: crisis periods
+both backtester/metrics/configs/crisis_periods.json
+both backtester/portfolio/crisis_analysis.py
+sdist docs/crisis-analysis.md
+sdist strategies/example_weights_37_crisis_periods.py
+sdist _docs/crisis-analysis.md
+
+# Research toolkit 7/10: factor attribution
+both backtester/portfolio/calc/attribution.py
+sdist docs/factor-attribution.md
+sdist strategies/example_weights_38_factor_attribution.py
+sdist _docs/factor-attribution.md
+
+# Research toolkit 8/10: exposures and turnover
+both backtester/portfolio/calc/exposures.py
+sdist docs/exposures-turnover.md
+sdist strategies/example_weights_39_exposures_turnover.py
+sdist _docs/exposures-turnover.md
+
+# Research toolkit 9/10: liquidity
+both backtester/portfolio/calc/liquidity.py
+sdist docs/liquidity.md
+sdist strategies/example_weights_40_liquidity.py
+sdist _docs/liquidity.md
+
+# Research toolkit 10/10: stress scenarios
+both backtester/portfolio/calc/scenario.py
+sdist docs/stress-scenarios.md
+sdist strategies/example_weights_41_stress_scenarios.py
+sdist _docs/stress-scenarios.md

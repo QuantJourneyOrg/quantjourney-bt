@@ -1,0 +1,139 @@
+{
+  "_comment": "Interesting Times / Crisis Periods — configurable date ranges for stress-period analysis. Add, remove, or modify entries freely. Each entry has a 'start' and 'end' date (YYYY-MM-DD) and an optional 'category' for grouping.",
+
+  "periods": {
+    "Dotcom Crash": {
+      "start": "2000-03-10",
+      "end": "2000-09-10",
+      "category": "market_crash"
+    },
+    "9/11": {
+      "start": "2001-09-11",
+      "end": "2001-10-11",
+      "category": "geopolitical"
+    },
+    "US Housing Bubble": {
+      "start": "2007-07-01",
+      "end": "2007-09-01",
+      "category": "market_crash"
+    },
+    "GFC / Lehman": {
+      "start": "2008-08-01",
+      "end": "2009-03-31",
+      "category": "market_crash"
+    },
+    "Flash Crash": {
+      "start": "2010-05-05",
+      "end": "2010-05-20",
+      "category": "flash_event"
+    },
+    "EU Debt Crisis": {
+      "start": "2011-08-01",
+      "end": "2011-10-31",
+      "category": "macro"
+    },
+    "Fukushima": {
+      "start": "2011-03-11",
+      "end": "2011-04-15",
+      "category": "geopolitical"
+    },
+    "China Deval / Fall 2015": {
+      "start": "2015-08-10",
+      "end": "2015-09-30",
+      "category": "macro"
+    },
+    "Brexit": {
+      "start": "2016-06-23",
+      "end": "2016-07-15",
+      "category": "geopolitical"
+    },
+    "Volmageddon": {
+      "start": "2018-02-01",
+      "end": "2018-02-15",
+      "category": "flash_event"
+    },
+    "Q4 2018 Selloff": {
+      "start": "2018-10-01",
+      "end": "2018-12-31",
+      "category": "market_crash"
+    },
+    "COVID Crash": {
+      "start": "2020-02-19",
+      "end": "2020-04-07",
+      "category": "market_crash"
+    },
+    "COVID Recovery": {
+      "start": "2020-04-07",
+      "end": "2020-08-31",
+      "category": "recovery"
+    },
+    "Meme Stock Mania": {
+      "start": "2021-01-20",
+      "end": "2021-02-10",
+      "category": "flash_event"
+    },
+    "Russia-Ukraine": {
+      "start": "2022-02-24",
+      "end": "2022-04-01",
+      "category": "geopolitical"
+    },
+    "2022 Rate Shock": {
+      "start": "2022-01-03",
+      "end": "2022-10-12",
+      "category": "macro"
+    },
+    "SVB / Banking Crisis": {
+      "start": "2023-03-08",
+      "end": "2023-03-27",
+      "category": "flash_event"
+    },
+    "Oct 2023 Bond Rout": {
+      "start": "2023-09-20",
+      "end": "2023-10-27",
+      "category": "macro"
+    },
+    "Japan Carry Unwind": {
+      "start": "2024-08-01",
+      "end": "2024-08-10",
+      "category": "flash_event"
+    },
+    "DeepSeek Shock": {
+      "start": "2025-01-27",
+      "end": "2025-02-03",
+      "category": "flash_event"
+    }
+  },
+
+  "regimes": {
+    "Low Vol Bull": {
+      "start": "2005-01-01",
+      "end": "2007-08-01",
+      "category": "regime"
+    },
+    "GFC Regime": {
+      "start": "2007-08-01",
+      "end": "2009-04-01",
+      "category": "regime"
+    },
+    "Post-GFC Recovery": {
+      "start": "2009-04-01",
+      "end": "2013-01-01",
+      "category": "regime"
+    },
+    "QE Bull Market": {
+      "start": "2013-01-01",
+      "end": "2020-02-19",
+      "category": "regime"
+    },
+    "Post-COVID Bull": {
+      "start": "2020-04-01",
+      "end": "2022-01-03",
+      "category": "regime"
+    },
+    "Rate Hike Era": {
+      "start": "2022-01-03",
+      "end": "2024-01-01",
+      "category": "regime"
+    }
+  }
+}

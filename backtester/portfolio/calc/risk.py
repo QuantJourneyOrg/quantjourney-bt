@@ -13,7 +13,8 @@ import pandas as pd
 
 def compute_drawdowns(returns: pd.DataFrame) -> pd.DataFrame:
     nav = (1 + returns).cumprod()
-    peak = nav.cummax()
+    # Initial wealth is a peak even when the first return is negative.
+    peak = nav.cummax().clip(lower=1.0)
     return (nav - peak) / peak
 
 

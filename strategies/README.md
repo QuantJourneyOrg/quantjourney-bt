@@ -1,7 +1,7 @@
 # Strategy Examples
 
-This folder contains **56 runnable example strategies** for the QuantJourney
-Backtester — **31 weight-based**, **20 order-based**, and **5 walk-forward /
+This folder contains **66 runnable example strategies** for the QuantJourney
+Backtester — **41 weight-based**, **20 order-based**, and **5 walk-forward /
 optimization** examples. Each file is a complete, self-contained template: copy
 the one closest to your idea, change the rule, and you are testing your own
 strategy in minutes.
@@ -38,7 +38,7 @@ Naming: `example_<mode>_<NN>_<name>.py`, where mode is `weights`, `orders`, or
 
 ---
 
-## Weight-based strategies (31)
+## Weight-based strategies (41)
 
 Portfolio thinking — produce target weights, let the rebalance engine (and any
 risk overlay) trade them. Includes long/cash, market-neutral long/short, and
@@ -77,6 +77,16 @@ risk-overlay templates.
 | W29 | Paired Bootstrap Test | Mean daily return above the matched benchmark; block-bootstrap interval and p-value | [source](./example_weights_29_paired_inference.py) | Sample or local replay; see [guide](../docs/paired-inference.md) |
 | W30 | Daily Return Attribution | Cash, fixed market allocation, timing, selection, sizing and costs; reference sensitivity | [source](./example_weights_30_return_attribution.py) | Sample or local replay; see [guide](../docs/alpha-decomposition.md) |
 | W31 | Position Loss Duration | Sessions each executed position spent below its average entry cost | [source](./example_weights_31_position_loss_duration.py) | Sample or local replay; see [guide](../docs/position-loss-duration.md) |
+| W32 | Strategy-Family Correction | 20 momentum variants against the equal-weight basket; single-test, Bonferroni and Romano-Wolf p-values | [source](./example_weights_32_multiple_testing.py) | Sample or local replay; see [guide](../docs/multiple-testing.md) |
+| W33 | Permutation Test | Momentum variant against shifted weights and scrambled prices; the whole 20-variant search on each scrambled market | [source](./example_weights_33_permutation_test.py) | Sample or local replay; see [guide](../docs/permutation-test.md) |
+| W34 | Monte Carlo Bootstrap | Block-bootstrap ranges for total return and maximum drawdown of one strategy path; three block lengths | [source](./example_weights_34_monte_carlo_bootstrap.py) | Sample or local replay; see [guide](../docs/monte-carlo-bootstrap.md) |
+| W35 | Parameter Robustness | In-sample vs out-of-sample ranking of a momentum grid, fixed split and rolling folds | [source](./example_weights_35_parameter_robustness.py) | Sample or local replay; see [guide](../docs/parameter-robustness.md) |
+| W36 | Round Trips + MAE/MFE | FIFO round trips of an order-mode trend rule with fill-timed excursions, against position episodes | [source](./example_weights_36_round_trips.py) | Sample or local replay; see [guide](../docs/round-trips.md) |
+| W37 | Crisis-Period Analysis | Equal-weight basket and a 200-session trend filter in each bundled crisis window: return, drawdown, Sharpe, beta | [source](./example_weights_37_crisis_periods.py) | Sample or local replay; see [guide](../docs/crisis-analysis.md) |
+| W38 | Factor Attribution | Momentum portfolio regressed on market, momentum and low-volatility factors built from the same stocks | [source](./example_weights_38_factor_attribution.py) | Sample or local replay; see [guide](../docs/factor-attribution.md) |
+| W39 | Exposures + Turnover | Monthly long/short momentum book: long and short exposure, dollar turnover, volume participation | [source](./example_weights_39_exposures_turnover.py) | Sample or local replay; see [guide](../docs/exposures-turnover.md) |
+| W40 | Liquidity | Amihud illiquidity per stock and for the long and short books; zero-return days and daily range | [source](./example_weights_40_liquidity.py) | Sample or local replay; see [guide](../docs/liquidity.md) |
+| W41 | Stress Scenarios | Historical windows and one-day versus constant shocks on the holdings of a momentum book | [source](./example_weights_41_stress_scenarios.py) | Sample or local replay; see [guide](../docs/stress-scenarios.md) |
 
 The long/short examples (W13–W16) are market-neutral; short borrow/financing is
 not modeled (a documented research approximation).
@@ -89,6 +99,11 @@ W27-W31 apply the 0.14.0 research checks to AAPL and ABBV in 2020. They use
 deterministic sample prices by default; pass `--data-file` for a local price
 file in the [local data format](../_docs/local-csv.md). Sample prices are
 synthetic, so their research results demonstrate the calls, not a market finding.
+
+W32-W41 apply the research toolkit modules. Except W36 (AAPL and ABBV in 2020),
+they use 50 US large caps from 31 October 2016 to 30 October 2026. They also use
+deterministic sample prices by default and accept `--data-file`. W33 runs 999
+permutations and needs more than a minute.
 
 ### Saved observations: sentiment and other sources
 

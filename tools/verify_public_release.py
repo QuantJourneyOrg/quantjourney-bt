@@ -31,7 +31,7 @@ TOP_LEVEL_SDIST = {
 }
 SDIST_ROOT_SUFFIXES = {
     "_docs": {".md"},
-    "backtester": {".py", ".typed"},
+    "backtester": {".json", ".py", ".typed"},
     "benchmarks": {".md"},
     "docs": {".md", ".mdx"},
     "skills": {".md"},
@@ -44,7 +44,6 @@ FORBIDDEN_PUBLIC_PATHS = {
     "backtester/engines/pdf_creation.py",
     "backtester/engines/plot_orchestrator.py",
     "backtester/portfolio/blotter_plots.py",
-    "backtester/portfolio/crisis_analysis.py",
     "backtester/portfolio/portfolio_plots_extra.py",
     "backtester/portfolio/strategy_trace_plots.py",
     "backtester/utils/reproducibility.py",
@@ -111,7 +110,7 @@ def _source_candidates() -> tuple[set[str], set[str]]:
         if (
             relative.parts
             and relative.parts[0].startswith("backtester")
-            and path.suffix in {".py", ".typed"}
+            and path.suffix in {".json", ".py", ".typed"}
         ):
             wheel.add(normalized)
         if _is_sdist_source(normalized):

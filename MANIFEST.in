@@ -8,6 +8,7 @@ include WINDOWS.md
 recursive-include backtester *.py
 include backtester/py.typed
 recursive-include backtester/plots/theme/configs *.py
+include backtester/metrics/configs/crisis_periods.json
 recursive-include strategies *.py
 include strategies/README.md
 recursive-include benchmarks *.md
@@ -32,3 +33,13 @@ include _docs/local-csv.md
 prune _local
 
 include _docs/observations.md
+include _docs/multiple-testing.md
+include _docs/permutation-test.md
+include _docs/monte-carlo-bootstrap.md
+include _docs/parameter-robustness.md
+include _docs/round-trips.md
+include _docs/crisis-analysis.md
+include _docs/factor-attribution.md
+include _docs/exposures-turnover.md
+include _docs/liquidity.md
+include _docs/stress-scenarios.md

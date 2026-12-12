@@ -72,9 +72,9 @@ def test_strategy_suite_has_expected_strategy_families() -> None:
     order_files = [path for path in files if path.name.startswith("example_orders_")]
     weight_files = [path for path in files if path.name.startswith("example_weights_")]
 
-    assert len(files) == 56
+    assert len(files) == 66
     assert len(order_files) == 20
-    assert len(weight_files) == 31
+    assert len(weight_files) == 41
 
 
 def test_approved_public_execution_components_are_present() -> None:
@@ -492,20 +492,12 @@ def test_package_excludes_internal_report_modules() -> None:
         "backtester/portfolio/" + "portfolio_plots_extra.py",
         "backtester/portfolio/blotter_plots.py",
         "backtester/portfolio/strategy_trace_plots.py",
-        "backtester/portfolio/crisis_analysis.py",
-        "backtester/metrics/configs/crisis_periods.json",
-        "backtester/portfolio/calc/montecarlo.py",
         "backtester/engines/archive.py",
-        "backtester/portfolio/calc/attribution.py",
-        "backtester/portfolio/calc/exposures.py",
-        "backtester/portfolio/calc/liquidity.py",
         "backtester/portfolio/calc/outliers.py",
         "backtester/portfolio/calc/pnl.py",
         "backtester/portfolio/calc/pnl_multi_asset.py",
         "backtester/portfolio/calc/rolling.py",
-        "backtester/portfolio/calc/round_trips.py",
         "backtester/portfolio/calc/sampling.py",
-        "backtester/portfolio/calc/scenario.py",
         "backtester/utils/reproducibility.py",
     ]
 
