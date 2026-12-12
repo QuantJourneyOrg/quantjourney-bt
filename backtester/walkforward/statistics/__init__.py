@@ -36,6 +36,13 @@ from backtester.walkforward.statistics.overfit import (
     overfit_ratio,
     sharpe_decay,
 )
+from backtester.walkforward.statistics.parameter_topology import (
+    FoldParameterTopology,
+    ParameterTopologyCell,
+    ParameterTopologySummary,
+    aggregate_parameter_topology,
+    analyze_parameter_study,
+)
 from backtester.walkforward.statistics.pbo import (
     is_oos_transfer_distribution,
     pbo_from_selected_ranks,
@@ -64,4 +71,9 @@ __all__ = [
     "bootstrap_sharpe_ci",
     "compute_composite_metrics",
     "interpret_metrics",
+    "FoldParameterTopology",
+    "ParameterTopologyCell",
+    "ParameterTopologySummary",
+    "aggregate_parameter_topology",
+    "analyze_parameter_study",
 ]

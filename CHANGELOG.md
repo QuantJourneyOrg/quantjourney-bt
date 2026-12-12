@@ -11,8 +11,25 @@
 - Accrue interest on eligible equity cash across execution modes.
 - Preserve share quantities during drawdown cooldowns at every cash rate, including zero.
 
+### Research toolkit
+- Include initial wealth in full-path drawdowns. Crisis windows still start at the first close.
+- Compare crisis returns only when both series cover the same sessions. Report empty coverage in W37.
+- Reject repeated trial IDs within a split and records from a different run, fold or metric.
+- Correct p-values for a family of strategy variants with the Romano-Wolf stepdown.
+- Rank a strategy, or a whole parameter search, against a Monte Carlo permutation null.
+- Resample a return path with the stationary block bootstrap for drawdown and loss ranges.
+- Compare in-sample and out-of-sample parameter surfaces for plateau or spike behavior.
+- Match FIFO round trips with MAE and MFE measured only after the fill (`fill_at` is required with prices).
+- Report return, drawdown, Sharpe ratio and beta in named crisis windows; the period table ships as package data.
+- Estimate least-squares factor betas, alpha and per-period factor contributions.
+- Measure long and short exposure, dollar turnover and volume participation.
+- Measure Amihud illiquidity, average daily range and zero-return days.
+- Apply historical windows and additive or multiplicative stress shocks; a multiplicative series shock compounds as (1 + r)(1 + s) - 1.
+- Random paths in these modules take an explicit integer seed; none has a default seed, and `None` is rejected.
+
 ### Examples
 - Add W27-W31: one runnable example for each research check, with sample or local prices.
+- Add W32-W41: one runnable example for each research toolkit module, with sample or local prices.
 
 ## 0.13.1 - 2026-11-04
 

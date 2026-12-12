@@ -112,3 +112,27 @@ def test_wheel_rejects_modified_console_entry_point(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="console entry points"):
         release_verifier.verify_wheel(wheel, wheel_payload)
+
+
+def test_package_data_json_must_be_declared(tmp_path: Path, monkeypatch) -> None:
+    data = tmp_path / "backtester" / "metrics" / "configs" / "periods.json"
+    data.parent.mkdir(parents=True)
+    data.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(release_verifier, "ROOT", tmp_path)
+
+    wheel_sources, sdist_sources = release_verifier._source_candidates()
+    assert "backtester/metrics/configs/periods.json" in wheel_sources
+    assert "backtester/metrics/configs/periods.json" in sdist_sources
+    with pytest.raises(RuntimeError, match="Unexpected"):
+        release_verifier.verify_source_manifest(set(), set())
+
+
+def test_crisis_analysis_and_its_period_table_are_approved_sources() -> None:
+    wheel_payload, sdist_payload = _approved_payloads()
+    for path in (
+        "backtester/portfolio/crisis_analysis.py",
+        "backtester/metrics/configs/crisis_periods.json",
+    ):
+        assert path in wheel_payload and path in sdist_payload
+        assert path not in release_verifier.FORBIDDEN_PUBLIC_PATHS
+    release_verifier.verify_source_manifest(wheel_payload, sdist_payload)

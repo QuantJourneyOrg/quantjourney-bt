@@ -55,6 +55,26 @@ survives due diligence.
 
 - [Interest on uninvested cash](cash-yield.md). Accrue interest on eligible equity cash across execution modes.
 
+- [Multiple testing](multiple-testing.md). W32 adjusts the p-value of each strategy for the full set of variants tested together.
+
+- [Permutation tests](permutation-test.md). W33 compares one rule and a complete parameter search with results from shuffled markets.
+
+- [Drawdown simulations](monte-carlo-bootstrap.md). W34 resamples blocks of daily returns to estimate how often a loss reaches a chosen limit.
+
+- [Parameter robustness](parameter-robustness.md). W35 checks whether the best settings and their neighbours keep their ranks in later periods.
+
+- [Trade analysis](round-trips.md). W36 matches sales to the oldest open purchases and measures the price range each lot experienced after execution.
+
+- [Crisis windows](crisis-analysis.md). W37 measures returns and drawdowns during historical crises. Benchmark comparisons require matching sessions.
+
+- [Factor attribution](factor-attribution.md). W38 estimates how much market, momentum and low-volatility factors contributed to daily returns.
+
+- [Exposure and turnover](exposures-turnover.md). W39 measures long and short exposure, turnover and each trade’s share of recorded daily volume.
+
+- [Holding liquidity](liquidity.md). W40 compares holdings by price movement per dollar traded, daily price range and frequency of unchanged closes.
+
+- [Stress scenarios](stress-scenarios.md). W41 replays historical periods on fixed holdings and compares one-day shocks with repeated daily shocks.
+
 ## Validation
 
 - **Deeper overfit detection.** Combinatorial purged cross-validation and

@@ -83,6 +83,7 @@ include = ["backtester", "backtester.*"]
 backtester = [
     "py.typed",
     "plots/theme/configs/*.py",
+    "metrics/configs/*.json",
 ]
 
 [tool.pytest.ini_options]
