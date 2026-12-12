@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, stress-testing, scenarios
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-12
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -68,7 +68,7 @@ multiplicative: R_i = prod_t (1 + r_i,t)(1 + s_i) - 1 = (1 + s_i)^T prod_t (1 + 
 shock path:     R_i = prod_t (1 + r_i,t + s_i,t) - 1, with s_i,t = 0 off the shock dates
 ```
 
-A constant shock compounds over the whole window. A shock of -0.10 on 22 daily rows is a 10% fall on each of the 22 days, not one 10% fall.
+A constant shock compounds over the whole window. In additive mode, a shock of -0.10 subtracts ten percentage points from each of the 22 daily returns. Use a dated one-row shock for one session.
 For one shock on one day, pass a DataFrame with one row.
 
 To get a portfolio result, combine the column results with your weights.
@@ -119,6 +119,8 @@ Errors:
 - [Guide](../docs/stress-scenarios.md): usage and the real-data results in the section "Sandbox results".
 
 ## Changelog
+
+- 2026-12-12 — Distinguish daily additive shocks from a one-day shock. — ADR-431.
 
 - 2026-12-05 — Add the stress scenarios description — owner request; research toolkit addition, unreleased.
 

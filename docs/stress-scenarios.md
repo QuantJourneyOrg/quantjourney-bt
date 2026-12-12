@@ -23,7 +23,7 @@ once = stress_test_vectorized(month, {"-10% once": one_day}, mode="additive")
 How it works:
 
 - `historical_scenario_analysis` slices `returns.loc[start:end]` for each named window. Both ends are inclusive. It compounds each column over the window.
-- `stress_test` adds each shock to every row of its column, so the shock compounds over the whole window. A shock of -0.10 on 22 daily rows is a 10% fall on each of the 22 days: about -90% before the actual returns, not a single 10% fall.
+- `stress_test` adds each shock to every row of its column, so the shock compounds over the whole window. A shock of -0.10 subtracts ten percentage points from each of the 22 daily returns. With zero original returns, the loss is about 90%.
 - `stress_test_vectorized` with a Series shock (indexed by column) applies the shock in every row as well. `mode="additive"` gives `r + s` and equals `stress_test`. Any other `mode` gives `(1 + r)(1 + s) - 1`.
 - `stress_test_vectorized` with a DataFrame shock applies a shock path. The frame is aligned to the returns by date and column. Missing dates and columns get a zero shock. A frame with one row shocks one date only.
 

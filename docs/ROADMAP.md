@@ -59,7 +59,7 @@ survives due diligence.
 
 - [Permutation tests](permutation-test.md). W33 compares one rule and a complete parameter search with results from shuffled markets.
 
-- [Drawdown simulations](monte-carlo-bootstrap.md). W34 resamples blocks of daily returns to estimate how often a loss exceeds a chosen limit.
+- [Drawdown simulations](monte-carlo-bootstrap.md). W34 resamples blocks of daily returns to estimate how often a loss reaches a chosen limit.
 
 - [Parameter robustness](parameter-robustness.md). W35 checks whether the best settings and their neighbours keep their ranks in later periods.
 

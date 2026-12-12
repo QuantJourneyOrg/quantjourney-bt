@@ -30,7 +30,7 @@ The test assumes that you count every variant that you tried. A variant that you
 
 ## Sandbox results
 
-[`example_weights_32_multiple_testing.py`](../strategies/example_weights_32_multiple_testing.py) tests 20 cross-sectional momentum variants against the equal-weight basket of the same 50 stocks. It uses 2,239 sessions from 4 December 2017 to 30 October 2026, 5 basis points of trading cost, 1,999 resamples and seed 2026. The best variant (63-session lookback, top 5 stocks) had an active return of 7.63% a year and an information ratio of 0.42. Its single-test p-value was 0.107. Its adjusted p-value was 0.358. No variant had an adjusted p-value below 0.10. The median correlation between the active returns of two variants was 0.60.
+[`example_weights_32_multiple_testing.py`](../strategies/example_weights_32_multiple_testing.py) tests 20 cross-sectional momentum variants against the equal-weight basket of the same 50 stocks. It uses 2,239 sessions from 4 December 2017 to 30 October 2026, 5 basis points of trading cost, 1,999 resamples and seed 2026. The best variant (63-session lookback, top 5 stocks) had an annualized mean active return of 7.63 percentage points and an information ratio of 0.42. Multiply the mean daily return difference by 252. To compare final wealth, compound the two series separately. Its single-test p-value was 0.107. Its adjusted p-value was 0.358. No variant had an adjusted p-value below 0.10. The median correlation between the active returns of two variants was 0.60.
 
 The focused tests cover a pure-noise family, one real variant among noise, identical columns, a zero-variance column, determinism, monotonic adjusted p-values and input validation. Run `python -m pytest -q tests/test_multiple_testing.py`.
 

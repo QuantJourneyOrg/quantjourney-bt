@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, bootstrap, path-risk
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-12
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -112,11 +112,9 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 - `horizon=0` means the full sample.
 - 252 periods a year is fixed for CAGR and Sharpe, also for weekly or monthly returns. The Sharpe ratio uses
   no risk-free rate.
-- Each path keeps the sample's mean return. The median path stays near the historical result by design.
+- The expected daily return equals the sample mean. Each simulated path can have a different mean.
 - The wrap-around joins the last return to the first. That join did not happen in the market.
-- Long blocks can copy the worst historical episode in one piece. Many paths then have exactly the historical
-  maximum drawdown. At a threshold equal to that value, `bust_probability` counts a copy only when rounding
-  puts it at or below the threshold. The docstrings say "exceeding"; the comparisons include equality.
+- The fixed loss threshold includes equality. A tie can occur without a repeat of the same historical episode. Rounding can move a tie across the threshold.
 - Infinite returns are not rejected. A return at or below -1 gives a zero or negative account value. The
   summary can then contain `NaN` values, with NumPy warnings only.
 - A path with zero standard deviation gets a Sharpe ratio of 0.0.
@@ -134,6 +132,8 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 - [Guide](../docs/monte-carlo-bootstrap.md): usage and the results on real prices (section "Sandbox results").
 
 ## Changelog
+
+- 2026-12-12 — Explain ties and the expected daily return. — ADR-431.
 
 - 2026-12-05 — Add the block-bootstrap Monte Carlo description — owner request; research toolkit addition, unreleased.
 
