@@ -18,6 +18,46 @@ assumptions, costs, slippage, rebalancing rules, crisis behavior, walk-forward
 validation, optimization diagnostics, metrics, plots, and run metadata from
 one repeatable run.
 
+## Run your first backtest.
+
+Explore a complete Python strategy, change its parameters and inspect the results. No local installation or QuantJourney account required.
+
+[**Run in Google Colab ↗**](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W01.ipynb) · [**Run in Kaggle ↗**](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w01-sma-daily) · [**Explore Interactive Report →**](https://backtester.quantjourney.cloud/strategies/example-weights-01-sma-daily#interactive-report)
+
+Start with W01. Change the position cap and compare the two equity curves.
+The notebooks use deterministic sample prices. They do not reproduce the archived market results.
+Colab and Kaggle can require sign-in. Enable Internet access for the package installation.
+
+<details>
+<summary>Explore all 20 research notebooks</summary>
+
+| Notebook | Research question | Colab | Kaggle |
+| --- | --- | --- | --- |
+| [W01](notebooks/W01.ipynb) | Does a position cap leave too much cash? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W01.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w01-sma-daily) |
+| [W02](notebooks/W02.ipynb) | How does a drift band change portfolio exposure? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W02.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w02-monthly-drift-etf) |
+| [W03](notebooks/W03.ipynb) | How sensitive is weekly mean reversion to entry timing? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W03.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w03-weekly-rsi-reversion) |
+| [W04](notebooks/W04.ipynb) | Should dual momentum rebalance monthly or quarterly? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W04.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w04-dual-momentum) |
+| [W05](notebooks/W05.ipynb) | How quickly should inverse volatility weights adapt? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W05.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w05-monthly-inverse-vol) |
+| [W06](notebooks/W06.ipynb) | Should defensive rotation wait for the next scheduled trade? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W06.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w06-defensive-rotation) |
+| [W10](notebooks/W10.ipynb) | When does a drawdown circuit breaker help? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W10.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w10-circuit-breaker) |
+| [W11](notebooks/W11.ipynb) | How tight should a turnover budget be? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W11.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w11-turnover-budget) |
+| [W14](notebooks/W14.ipynb) | How stable is a rolling hedge ratio? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W14.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w14-pairs-hedge-ratio) |
+| [W15](notebooks/W15.ipynb) | Does faster ranking help a long-short portfolio? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W15.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w15-momentum-ranking) |
+| [W17](notebooks/W17.ipynb) | Can a volatility target control realized risk? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W17.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w17-vol-target-trend) |
+| [W19](notebooks/W19.ipynb) | How stable are risk parity allocations? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W19.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w19-risk-parity) |
+| [O02](notebooks/O02.ipynb) | How much should a market order risk? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/O02.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-o02-market-rsi-reversion) |
+| [O03](notebooks/O03.ipynb) | How much does a passive limit price cost in missed exposure? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/O03.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-o03-limit-rsi-dip) |
+| [O12](notebooks/O12.ipynb) | How much room does a protective stop need? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/O12.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-o12-bracket-trend) |
+| [W28](notebooks/W28.ipynb) | Is the entry rule better than random timing? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W28.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w28-randomized-entries) |
+| [W34](notebooks/W34.ipynb) | How uncertain is the maximum drawdown? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W34.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w34-monte-carlo-bootstrap) |
+| [W37](notebooks/W37.ipynb) | What changes when a trend filter meets stress? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W37.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-w37-crisis-periods) |
+| [WF01](notebooks/WF01.ipynb) | What survives rolling walk-forward refits? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/WF01.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-wf01-rolling-walkforward) |
+| [WF05](notebooks/WF05.ipynb) | Can a tuned moving average beat a fixed rule on unseen dates? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/WF05.ipynb) | [Kaggle](https://www.kaggle.com/code/jakubpolec/quantjourney-backtester-wf05-optuna-search) |
+
+</details>
+
+[Build trading strategies with your AI coding agent](skills/README.md) · [30 evaluation tasks](skills/README.md#research-tasks-for-coding-agents)
+
 ### Free Quant Research & Learning Resources
 
 - **[Quant Interviews](https://quant-interviews.quantjourney.cloud/?utm_source=github&utm_medium=readme&utm_campaign=quantjourney_bt)** — 194 quantitative finance interview questions covering mathematics, statistics, trading systems, and coding. **Download both books as free PDFs.**
