@@ -1,12 +1,13 @@
 Tags: backtester, local-data, csv
 Created: 2026-10-31
-Updated: 2026-11-01
+Updated: 2026-12-22
 ADRs: ADR-431
 Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-Status: source checkout. PyPI 0.12.5 does not include this feature.
+Version `0.14.0` includes local CSV, Parquet and DataFrame input.
+Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
 
@@ -36,7 +37,7 @@ Batch execution retains its credential check unless a local file is selected thr
 
 Use this source checkout, which includes the `--data-file` and `--data-csv` options.
 Run the commands from its repository root.
-The current public PyPI release does not include this feature.
+The installed engine can read local data directly through the Python API.
 
 The setup below uses Python 3.12.
 Skip setup if this checkout already has a working `.venv` with the required dependencies.
@@ -302,6 +303,8 @@ These checks establish execution and input consistency, not investment performan
 
 ## Changelog
 
+- 2026-12-22 — Distinguish the local input API from the repository examples in version 0.14.0 — ADR-431.
+
 - 2026-11-01 — Prepare source publication with source-checkout instructions and a separate PyPI 0.12.5 limitation — owner request; candidate commit.
 
 - 2026-11-01 — Add the `_local/` selection, Yahoo downloader and guide; preserve verified snapshot files — owner request; local changes.
@@ -318,4 +321,4 @@ These checks establish execution and input consistency, not investment performan
 
 ## Roadmap
 
-- PyPI release of local input support — not included in source publication; no release date is set.
+- No further release date is set.

@@ -1,6 +1,6 @@
 # QuantJourney Backtester Changelog
 
-## 0.14.0 (unreleased)
+## 0.14.0 - 2026-12-22
 
 ### Research tools
 - Reconcile net returns to cash, market exposure, timing, selection, sizing, costs, and residual.
