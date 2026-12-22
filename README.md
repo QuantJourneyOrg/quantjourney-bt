@@ -3,7 +3,7 @@
 A Python-native backtesting engine for reproducible portfolio research.
 
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300&v=0.12.5)](https://pypi.org/project/quantjourney-bt/0.12.5/)
+[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300&v=0.14.0)](https://pypi.org/project/quantjourney-bt/0.14.0/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)]()
 [![API](https://img.shields.io/badge/API-QuantJourney%20Cloud-1B4F72)](https://quantjourney.cloud)
@@ -34,7 +34,9 @@ Use an activated virtual environment with Python 3.11 or newer.
 pip install quantjourney-bt
 ```
 
-Current PyPI release: **0.12.5**. The public package supports Python 3.11 and newer.
+Current PyPI release: **0.14.0**. The public package supports Python 3.11 and newer.
+
+To update an existing installation, run `python -m pip install --upgrade quantjourney-bt`.
 
 <details>
 <summary>Alternative installation and local development</summary>
@@ -88,13 +90,17 @@ See [Reports](#reports) for the output file list.
 
 On Windows, use `strategy.bat` and a Windows output path. See [Windows setup](WINDOWS.md).
 
-For historical market data, see [Local data input](#local-data-input-source-checkout) below.
+For historical market data, see [Local data input](#local-data-input) below.
 Cloud preparation requires QuantJourney credentials; see [Quick Start](#quick-start).
 
-## Local Data Input (Source Checkout)
+<a id="local-data-input-source-checkout"></a>
 
-Use the [_local guide](_local/README.md) to download Yahoo data and run CSV, Parquet, or DataFrame input.
-Install this source checkout to use local input. PyPI 0.12.5 does not include this feature.
+## Local Data Input
+
+The [PyPI package](https://pypi.org/project/quantjourney-bt/0.14.0/) accepts CSV files, Parquet files and pandas DataFrames.
+Install `quantjourney-bt[parquet]` for Parquet support.
+The Yahoo downloader and examples in the [_local guide](_local/README.md) require a source checkout.
+Run the following commands from the repository root.
 
 ```bash
 python -m pip install -e ".[data,parquet,reports]"
