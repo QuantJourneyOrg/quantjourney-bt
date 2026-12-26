@@ -1,14 +1,15 @@
 # QuantJourney Backtester
 
-A Python-native backtesting engine for reproducible portfolio research.
+Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
 Source version: **0.15.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+Current PyPI release: [**0.15.0**](https://pypi.org/project/quantjourney-bt/0.15.0/).
 
 The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.
 The [nine fundamental strategies](#quarterly-fundamental-strategies) use quarterly reports to screen companies, compare peers and test price confirmation.
 
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/)
+[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/0.15.0/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)]()
 [![QuantJourney Data Gateway](https://img.shields.io/badge/QuantJourney-Data%20Gateway-1B4F72)](https://api.quantjourney.cloud/)
@@ -134,6 +135,8 @@ For the other notebooks, use the Kaggle link or import the downloaded notebook i
 
 Use Python 3.11 or newer in a virtual environment. Install the library from PyPI to use it in your own project.
 
+The fundamental adapters require version 0.15.0 or later. For W42–W50, use the [0.15.0 source checkout](https://github.com/QuantJourneyOrg/quantjourney-bt/tree/v0.15.0) and the editable installation below. The checkout includes the strategy files and synthetic inputs.
+
 ```bash
 pip install quantjourney-bt
 ```
@@ -213,8 +216,18 @@ Keep provider keys in the process environment and exclude data captures from ver
 
 ## Quarterly fundamental strategies
 
-Which companies qualify for a portfolio when each report becomes available?
-[W42–W50](_docs/cross-sectional.md) compare quality, value and four screens. W47 and W48 test each company independently. W49 narrows the candidate list twice. W50 checks a price trend.
+Start with the reports available before each decision. Choose a rule according to the question you want to test.
+
+| Question | Strategy examples |
+|---|---|
+| Which companies rank highest among their peers? | [W42 quality](strategies/example_weights_42_cross_sectional_quality.py), [W43 value](strategies/example_weights_43_value.py), [W44 quality and value](strategies/example_weights_44_quality_value.py) |
+| How do recent changes in the business or the share price affect the ranking? | [W45 fundamental momentum](strategies/example_weights_45_fundamental_momentum.py), [W46 quality and price momentum](strategies/example_weights_46_quality_price_momentum.py) |
+| Which companies pass the rules independently of their peers? | [W47 financial thresholds](strategies/example_weights_47_absolute_screen.py), [W48 year-over-year improvement](strategies/example_weights_48_fundamental_improvement.py) |
+| Which companies generate the most cash relative to assets among the ten highest earnings yields? | [W49 sequential screening](strategies/example_weights_49_sequential_screen.py) |
+| Does the price trend confirm the financial signals? | [W50 trend confirmation](strategies/example_weights_50_trend_confirmation.py) |
+
+The [fundamental research guide](_docs/cross-sectional.md) covers 24 quarterly statement fields, 14 built-in measures and historical market capitalization.
+W42–W46 limit extreme values before ranking companies. W42 also lets you compare percentile ranks with z-scores.
 Use [dated membership and factor diagnostics](_docs/cross-sectional.md#replay-membership-and-evaluate-a-factor) to restrict the ranking and check later returns.
 Version 0.15.0 includes the financial statement adapters and ranking functions. The examples below also need the strategy files and test fixtures from the repository.
 
@@ -233,7 +246,6 @@ For licensed data, follow the [FMP and EODHD capture instructions](_docs/cross-s
 Both workflows measure filing delays on a fixed list of stocks. Later revisions and survivorship can affect the result.
 
 Each strategy contains its universe, required fields, score, allocation and costs.
-Compare percentile ranks with z-scores in [W42](strategies/example_weights_42_cross_sectional_quality.py).
 List the adapter fields before you request any data.
 
 ```python

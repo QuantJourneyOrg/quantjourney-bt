@@ -2,20 +2,27 @@
 
 ## 0.15.0 - 2026-12-26
 
-### Fundamental research
+### Quarterly statements and historical availability
 - Replay versioned USD quarterly reports for several companies. Select only receipts strictly before each UTC session date.
 - Recalculate trailing measures after amendments. Preserve missing quarters, stale values and unavailable ratios as missing.
 - Add optional FMP and EODHD capture for filing-lag research. Check inputs before requesting data.
-- Support 24 quarterly statement fields, 14 local ratios and historical capitalization. Keep unavailable values missing.
+- Support 24 quarterly statement fields, 14 built-in measures and historical market capitalization. Keep unavailable values missing.
 - Adjust EODHD prices for splits and retain the original date of each weekly market value.
-- Define selection and sizing in each strategy. W42 also supports z-scores.
+
+### Cross-sectional ranking and factor research
+- Winsorize extreme observations, calculate percentile ranks or z-scores and combine measures across companies on each decision date.
 - Apply dated membership before ranking. Report rank correlations and group returns from the next open at each requested horizon.
-- End a rebalance after a filled retry. An earlier rejection no longer causes repeated trades after the target batch fills.
-- Rank, clip, standardize and combine cross-sections. Measure sector deviations, rank correlations and quantile returns.
+- Measure sector deviations and quantile returns.
+
+### Nine fundamental strategies and notebooks
+- Define selection and sizing in each strategy. W42 also supports z-scores.
 - Add W42 quality, W43 value, W44 quality plus value, W45 fundamental momentum and W46 quality plus price momentum.
 - Compare each portfolio with a separate eligible equal-weight run. Record filing selection, scores, fills and account values.
 - Add W47–W50 for fixed limits, financial improvement, sequential selection and price confirmation. Allow variable basket sizes and cash-only decisions.
 - Include nine source notebooks. Test inputs are synthetic. The fixed universe and current statement versions limit historical conclusions.
+
+### Rebalance execution
+- End a rebalance after a filled retry. An earlier rejection no longer causes repeated trades after the target batch fills.
 
 ## 0.14.0 - 2026-12-22
 
