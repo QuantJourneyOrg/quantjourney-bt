@@ -263,3 +263,21 @@ both backtester/portfolio/calc/scenario.py
 sdist docs/stress-scenarios.md
 sdist strategies/example_weights_41_stress_scenarios.py
 sdist _docs/stress-scenarios.md
+
+# Multi-company financial observations and W42–W50.
+both backtester/observations/fundamentals.py
+both backtester/observations/_capture.py
+both backtester/observations/eodhd.py
+both backtester/observations/fmp.py
+both backtester/research/cross_sectional.py
+sdist _docs/cross-sectional.md
+sdist strategies/fundamentals/__init__.py
+sdist strategies/example_weights_42_cross_sectional_quality.py
+sdist strategies/example_weights_43_value.py
+sdist strategies/example_weights_44_quality_value.py
+sdist strategies/example_weights_45_fundamental_momentum.py
+sdist strategies/example_weights_46_quality_price_momentum.py
+sdist strategies/example_weights_47_absolute_screen.py
+sdist strategies/example_weights_48_fundamental_improvement.py
+sdist strategies/example_weights_49_sequential_screen.py
+sdist strategies/example_weights_50_trend_confirmation.py

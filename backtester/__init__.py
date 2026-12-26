@@ -2,9 +2,9 @@
 backtester — QuantJourney Backtester
 ----------------------------------------------
 
-Standalone strategy backtesting package. Fetches market data from the
-QuantJourney API; all computation (signals, weights, performance, plots)
-runs locally.
+Run strategies locally on bundled samples, CSV, Parquet or pandas DataFrames.
+QuantJourney Data Gateway can supply prepared market data. Signals, weights,
+performance calculations and plots run locally.
 
 Usage:
     from backtester import Backtester

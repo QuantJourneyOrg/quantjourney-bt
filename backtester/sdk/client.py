@@ -2,7 +2,7 @@
 QuantJourney SDK - HTTP Client Module
 =====================================
 
-This module provides low-level HTTP clients for the QuantJourney API.
+This module provides low-level HTTP clients for QuantJourney Data Gateway.
 
 Classes:
     APIClient: Synchronous HTTP client using requests with connection pooling.

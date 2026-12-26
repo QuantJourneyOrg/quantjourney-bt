@@ -15,6 +15,19 @@ Enable the tracked hooks once in every fresh clone:
 git config core.hooksPath .githooks
 ```
 
+## Release notes for 0.15.0
+
+The [fundamental research extension](../_docs/cross-sectional.md) replays versioned quarterly data for several companies.
+W42–W50 expose their rules in each source file. W42 includes rank and z-score modes. The order simulator closes a successfully filled retry. [The changelog](../CHANGELOG.md) lists the strategy rules and limitations.
+The package adds no required dependencies. Previous observation strategies keep their existing interface.
+
+- The wheel includes the observation and ranking modules.
+- The source distribution also includes the shared example runner, strategies and guide.
+- Use the repository checkout for the nine fundamental notebooks and synthetic test files. The distributions exclude them.
+- FMP and EODHD access are optional. Verify licensed coverage and timestamp semantics before interpreting a provider run.
+- Check the source manifest, the two package archives and the tests for a delayed purchase after a sale.
+- Check the published package version before you update the version link in the README.
+
 ## Release checklist
 
 1. Confirm all required CI jobs pass on `main`.

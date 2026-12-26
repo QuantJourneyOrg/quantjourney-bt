@@ -43,3 +43,4 @@ include _docs/factor-attribution.md
 include _docs/exposures-turnover.md
 include _docs/liquidity.md
 include _docs/stress-scenarios.md
+include _docs/cross-sectional.md

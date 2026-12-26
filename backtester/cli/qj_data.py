@@ -169,7 +169,7 @@ def _build_parser() -> argparse.ArgumentParser:
     data_parser.add_argument(
         "--base-url",
         default=DEFAULT_API_BASE_URL,
-        help=f"Public QuantJourney API base URL (default: {DEFAULT_API_BASE_URL}).",
+        help=f"QuantJourney Data Gateway base URL (default: {DEFAULT_API_BASE_URL}).",
     )
     data_parser.add_argument(
         "--timeout",

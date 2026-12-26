@@ -1,6 +1,8 @@
 # Local data: CSV, Parquet and DataFrame
 
-These instructions require this source checkout. PyPI 0.12.5 does not include local input support.
+The 0.15.0 source and the published package accept local CSV, Parquet and pandas DataFrame input.
+Use the checkout for the download helper and example scripts. The Yahoo Finance download needs internet access.
+Local replay requires no account or QuantJourney Data Gateway key.
 
 ## Files
 

@@ -31,13 +31,15 @@ documents what ships here versus what is provided by the hosted platform.
   folds with explicit pre-OOS purging; fail-closed date-bounded refits; grid
   search and Optuna (TPE); deflated Sharpe with effective-trial reporting;
   rolling top-K rank stability and overfit-ratio interpretation.
-- 66 example strategies (41 weights-based, 20 order-based, 5 walk-forward)
+- 75 Python examples in the 0.15.0 source (50 weight-based, 20 order-based, 5 validation or optimization workflows)
   with sample modes that require no account. W26 uses an explicitly empty
-  observation archive by default; non-empty replay requires supplied observations.
+  observation archive by default. W42–W50 accept versioned USD statements from local files, FMP or EODHD and
+  compare quarterly selections with an eligible equal-weight basket.
+  [See the source guide](../_docs/cross-sectional.md) for replay and provider limitations.
 - Static report generation: metrics, PNG chart pack, and a static HTML
   dashboard.
 - Validated local daily USD equity CSV input, with an explicit universe option for the daily SMA example.
-- SDK client for the QuantJourney cloud API (optional; the bundled sample-data
+- SDK client for the QuantJourney Data Gateway (optional; the bundled sample-data
   path runs fully offline).
 
 ## Provided by the hosted platform (not in this repository)

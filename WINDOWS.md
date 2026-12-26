@@ -51,7 +51,10 @@ Open the local report from PowerShell:
 Start-Process .\reports\ExampleWeights01_DailySMATrend\dashboard.html
 ```
 
-## Use real market data
+## Use QuantJourney Data Gateway
+
+For local prices, go to [Local data input](#local-data-input-source-checkout).
+The following steps apply to authenticated market data from [QuantJourney Data Gateway](https://api.quantjourney.cloud/).
 
 Create `.env` in the repository root. It is ignored by Git:
 
@@ -134,7 +137,8 @@ before execution, so no trades or report are created.
 
 ## Local data input (source checkout)
 
-Use this source checkout for local input. PyPI 0.12.5 does not include this feature.
+The 0.15.0 source and the published package support CSV, Parquet and pandas DataFrame input.
+Local replay needs no QuantJourney account. The download helper and launchers require the checkout.
 Follow [_local/README.md](_local/README.md) to install the extras and download a snapshot.
 
 Use Command Prompt:

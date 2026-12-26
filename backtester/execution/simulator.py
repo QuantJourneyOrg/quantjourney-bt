@@ -314,7 +314,7 @@ class TargetWeightOrderExecutor:
         self._active_desired_weights: dict[str, float] | None = None
         self._active_reason = "policy"
         self._active_order_ids: set[str] = set()
-        self._active_had_rejection = False
+        self._active_batch_incomplete = False
 
     def on_fill(self, fill: Fill, trade_notional: float) -> None:
         self.rebalance_engine.record_fill(
@@ -386,7 +386,7 @@ class TargetWeightOrderExecutor:
             self._active_desired_weights = desired
             self._active_reason = next_reason
             self._active_order_ids = set()
-            self._active_had_rejection = False
+            self._active_batch_incomplete = False
         elif self._active_desired_weights is None:
             return BatchSubmissionResult((), ())
         elif self._pending_rebalance_orders():
@@ -416,8 +416,19 @@ class TargetWeightOrderExecutor:
                 self._clear_active_target()
             return BatchSubmissionResult((), ())
         result = self.simulator.submit_batch(orders)
-        self._active_order_ids.update(result.submitted_order_ids)
-        self._active_had_rejection = self._active_had_rejection or bool(result.rejected_order_ids)
+        # Retries size all remaining deltas from current positions. Only this
+        # batch can still be outstanding. Keep earlier rejections in the audit log.
+        self._active_order_ids = set(result.submitted_order_ids)
+        # A skipped leg has no order status. Keep the intent until a quote returns.
+        unpriced = any(
+            not available[symbol]
+            and (
+                abs(self._active_desired_weights.get(symbol, 0.0)) > 1e-12
+                or abs(positions.get(symbol, 0.0)) > 1e-12
+            )
+            for symbol in self.ledger.instruments
+        )
+        self._active_batch_incomplete = bool(result.rejected_order_ids) or unpriced
         self.rebalance_engine.record_submission(
             timestamp=date,
             submitted=len(result.submitted_order_ids),
@@ -434,7 +445,7 @@ class TargetWeightOrderExecutor:
         )
 
     def _active_intent_completed(self) -> bool:
-        if self._active_had_rejection or not self._active_order_ids:
+        if self._active_batch_incomplete or not self._active_order_ids:
             return False
         statuses = {order.order_id: order.status for order in self.fill_engine.order_history}
         return all(
@@ -445,7 +456,7 @@ class TargetWeightOrderExecutor:
         self._active_desired_weights = None
         self._active_reason = "policy"
         self._active_order_ids = set()
-        self._active_had_rejection = False
+        self._active_batch_incomplete = False
 
     def _target_is_reconciled(
         self,

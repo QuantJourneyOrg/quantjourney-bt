@@ -11,7 +11,8 @@ survives due diligence.
 
 ## Data Depth
 
-- **Point-in-time (PIT) fundamentals.** Company financials and derived ratios
+- **Point-in-time (PIT) fundamentals.** [W42–W46](../_docs/cross-sectional.md) replay supplied fiscal versions.
+  Verified source histories remain open work. The objective is company financials and derived ratios
   stamped with the date each figure actually became public, so strategies never
   see a number before it was knowable. Sourced from processed regulatory
   filings with restatement tracking.
@@ -37,9 +38,9 @@ survives due diligence.
 
 - **Faster reproducible starts.** Predefined data bundles for the example
   universes, so common strategies run in seconds without repeated data fetches.
-- **Cross-sectional and factor tooling.** First-class helpers for ranking,
-  neutralizing, and combining signals across a universe, building on the
-  weight-mode long/short examples.
+- **Cross-sectional and factor tooling.** Version 0.15.0 includes ranks, sector adjustments,
+  composite scores and outcome diagnostics. See [the guide](../_docs/cross-sectional.md).
+  Historical classification coverage remains open.
 
 ## Research tools under review
 

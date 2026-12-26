@@ -72,9 +72,9 @@ def test_strategy_suite_has_expected_strategy_families() -> None:
     order_files = [path for path in files if path.name.startswith("example_orders_")]
     weight_files = [path for path in files if path.name.startswith("example_weights_")]
 
-    assert len(files) == 66
+    assert len(files) == 75
     assert len(order_files) == 20
-    assert len(weight_files) == 41
+    assert len(weight_files) == 50
 
 
 def test_approved_public_execution_components_are_present() -> None:
@@ -99,6 +99,20 @@ def test_public_release_source_matches_approved_manifest() -> None:
     )
 
     assert "Public release verification passed" in completed.stdout
+
+
+def test_source_version_and_data_access_guides() -> None:
+    from backtester.version import __version__
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"Source version: **{__version__}**" in readme
+    for text in (readme, (ROOT / "backtester/__init__.py").read_text(encoding="utf-8")):
+        assert "QuantJourney Data Gateway" in text
+    assert all(key in readme for key in ("QJ_API_KEY", "FMP_API_KEY", "EOD_API_KEY"))
+    for name in ("WINDOWS.md", "_local/README.md"):
+        guide = (ROOT / name).read_text(encoding="utf-8")
+        assert "PyPI 0.12.5 does not include" not in guide
+        assert "CSV" in guide and "Parquet" in guide and "DataFrame" in guide
 
 
 def test_public_docs_do_not_expose_private_repository_details() -> None:

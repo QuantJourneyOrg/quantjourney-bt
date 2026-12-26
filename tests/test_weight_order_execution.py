@@ -529,3 +529,47 @@ def test_relative_drift_metric_is_reused_by_partial_rebalance() -> None:
     )
     assert decision.reason == "drift"
     assert decision.desired_weights["AAPL"] == pytest.approx(0.01)
+
+
+def test_clean_retry_closes_the_quarterly_target_after_a_rejection() -> None:
+    dates = pd.bdate_range("2024-03-27", periods=8)
+    close = pd.DataFrame(
+        {"A": [100.0] * 8, "B": [100.0] * 4 + [104.0, 108.0, 98.0, 106.0]}, index=dates
+    )
+    weights = pd.DataFrame(
+        {"A": [0.95, 0.95] + [0.0] * 6, "B": [0.0, 0.0] + [0.95] * 6}, index=dates
+    )
+    model = _run(
+        close=close,
+        open_=close.shift().fillna(100),
+        weights=weights,
+        rebalance_policy=RebalancePolicy(frequency="BQS", calendar_dates=[dates[3]]),
+        pre_trade_risk=PreTradeRisk(max_margin_utilization=1.0),
+    )
+    assert any(o.status == OrderStatus.REJECTED for o in model.fill_engine.order_history)
+    assert [(f.timestamp, f.instrument) for f in model.fill_engine.fill_history] == [
+        (dates[1], "A"),
+        (dates[3], "A"),
+        (dates[4], "B"),
+    ]
+    assert model.portfolio_data.positions["B"].iloc[-1] == 950
+
+
+def test_retry_retains_an_unpriced_target_until_its_quote_returns() -> None:
+    dates = pd.bdate_range("2024-03-27", periods=8)
+    close = pd.DataFrame({"A": [100.0] * 8, "B": [100.0] * 8, "C": [100.0] * 8}, index=dates)
+    close.loc[dates[3], "C"] = float("nan")
+    weights = pd.DataFrame(
+        {"A": [0.95, 0.95] + [0.0] * 6, "B": [0.0, 0.0] + [0.45] * 6, "C": [0.0, 0.0] + [0.45] * 6},
+        index=dates,
+    )
+    model = _run(
+        close=close,
+        weights=weights,
+        rebalance_policy=RebalancePolicy(frequency="BQS", calendar_dates=[dates[3]]),
+        pre_trade_risk=PreTradeRisk(max_margin_utilization=1.0),
+    )
+    assert sum(o.status == OrderStatus.REJECTED for o in model.fill_engine.order_history) >= 2
+    assert model.portfolio_data.positions["C"].iloc[4] == 0
+    assert model.portfolio_data.positions["C"].iloc[5] == 450
+    assert model.portfolio_data.positions["B"].iloc[-1] == 450

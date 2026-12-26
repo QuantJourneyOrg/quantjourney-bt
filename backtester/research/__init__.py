@@ -4,6 +4,7 @@
 
 """Reusable research-study data contracts."""
 
+from backtester.research import cross_sectional
 from backtester.research.evaluation import EvaluationRecord, ParameterStudy
 
-__all__ = ["EvaluationRecord", "ParameterStudy"]
+__all__ = ["EvaluationRecord", "ParameterStudy", "cross_sectional"]

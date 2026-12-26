@@ -1,8 +1,8 @@
 # Strategy Examples
 
-This folder contains **66 runnable example strategies** for the QuantJourney
-Backtester — **41 weight-based**, **20 order-based**, and **5 walk-forward /
-optimization** examples. Each file is a complete, self-contained template: copy
+This folder contains **75 runnable Python examples** for the QuantJourney
+Backtester — **50 weight-based**, **20 order-based**, and **5 walk-forward /
+optimization** examples. W42–W50 define their own inputs, decisions and position sizes. For the other templates, copy
 the one closest to your idea, change the rule, and you are testing your own
 strategy in minutes.
 
@@ -38,7 +38,7 @@ Naming: `example_<mode>_<NN>_<name>.py`, where mode is `weights`, `orders`, or
 
 ---
 
-## Weight-based strategies (41)
+## Weight-based strategies (50)
 
 Portfolio thinking — produce target weights, let the rebalance engine (and any
 risk overlay) trade them. Includes long/cash, market-neutral long/short, and
@@ -87,6 +87,15 @@ risk-overlay templates.
 | W39 | Exposures + Turnover | Monthly long/short momentum book: long and short exposure, dollar turnover, volume participation | [source](./example_weights_39_exposures_turnover.py) | Sample or local replay; see [guide](../docs/exposures-turnover.md) |
 | W40 | Liquidity | Amihud illiquidity per stock and for the long and short books; zero-return days and daily range | [source](./example_weights_40_liquidity.py) | Sample or local replay; see [guide](../docs/liquidity.md) |
 | W41 | Stress Scenarios | Historical windows and one-day versus constant shocks on the holdings of a momentum book | [source](./example_weights_41_stress_scenarios.py) | Sample or local replay; see [guide](../docs/stress-scenarios.md) |
+| W42 | Quality | How do debt and accruals change a profitability ranking? | [source](./example_weights_42_cross_sectional_quality.py) | [Local replay](../_docs/cross-sectional.md) |
+| W43 | Value | Which stocks look inexpensive against earnings, cash flow and equity? | [source](./example_weights_43_value.py) | [Local replay](../_docs/cross-sectional.md) |
+| W44 | Quality and Value | Does a separate value rank change the quality portfolio? | [source](./example_weights_44_quality_value.py) | [Local replay](../_docs/cross-sectional.md) |
+| W45 | Fundamental Momentum | Which businesses improved against the previous year? | [source](./example_weights_45_fundamental_momentum.py) | [Local replay](../_docs/cross-sectional.md) |
+| W46 | Quality and Price Momentum | Does price momentum change the quality selection? | [source](./example_weights_46_quality_price_momentum.py) | [Local replay](../_docs/cross-sectional.md) |
+| W47 | Absolute screening | Which companies pass all three financial limits? | [source](./example_weights_47_absolute_screen.py) | [Local replay](../_docs/cross-sectional.md) |
+| W48 | Fundamental improvement | Which companies grew sales, earnings and operating margin together? | [source](./example_weights_48_fundamental_improvement.py) | [Local replay](../_docs/cross-sectional.md) |
+| W49 | Sequential screening | Which high-yield stocks generate the most cash per unit of assets? | [source](./example_weights_49_sequential_screen.py) | [Local replay](../_docs/cross-sectional.md) |
+| W50 | Fundamental and technical confirmation | Does the price trend confirm profitability and earnings growth? | [source](./example_weights_50_trend_confirmation.py) | [Local replay](../_docs/cross-sectional.md) |
 
 The long/short examples (W13–W16) are market-neutral; short borrow/financing is
 not modeled (a documented research approximation).
@@ -104,6 +113,12 @@ W32-W41 apply the research toolkit modules. Except W36 (AAPL and ABBV in 2020),
 they use 50 US large caps from 31 October 2016 to 30 October 2026. They also use
 deterministic sample prices by default and accept `--data-file`. W33 runs 999
 permutations and needs more than a minute.
+
+### Quarterly fundamental examples
+
+W42–W50 use [shared I/O](fundamentals/__init__.py). Each example declares its [12 companies, inputs and allocation](../_docs/cross-sectional.md). Use FMP or EODHD for licensed data.
+Keep the runner with the examples. Use the source checkout for the test fixtures and notebooks.
+The sample without a statement file holds cash. Follow the guide to run a nonempty replay.
 
 ### Saved observations: sentiment and other sources
 
@@ -158,7 +173,7 @@ slippage, commissions, and a trade blotter.
 | O19 | FX Momentum with Standard Lots | Market | Contract-aware whole-lot momentum on USD-quoted spot pairs | [source](./example_orders_19_fx_momentum_lots.py) | [view](https://backtester.quantjourney.cloud/strategies/example-orders-19-fx-momentum-lots) |
 | O20 | Futures Donchian Contracts | Market | Whole-contract ATR sizing on provider continuous futures | [source](./example_orders_20_futures_donchian_contracts.py) | [view](https://backtester.quantjourney.cloud/strategies/example-orders-20-futures-donchian-contracts) |
 
-O19-O20 consume `instrument_specs` returned by qj-api. Multipliers and lot sizes
+O19-O20 use `instrument_specs` from QuantJourney Data Gateway. Multipliers and lot sizes
 are applied, but margin/buying-power enforcement, FX swaps and currency
 conversion, dated futures selection, and controlled roll execution remain out
 of scope for these examples.

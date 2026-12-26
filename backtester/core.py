@@ -1,10 +1,10 @@
 """
-    Backtester — API-backed Strategy Backtester
-    --------------------------------------------
+    Backtester — Local strategy execution
+    -------------------------------------
 
-    Fetches market data from the QuantJourney Cloud API via HTTP calls
-    to the /bt/prepare endpoint. All strategy logic (signals, weights,
-    positions, performance) runs locally.
+    Load a sample, a local file or a pandas DataFrame. For managed market
+    data, request /bt/prepare through QuantJourney Data Gateway. Signals,
+    weights, positions and performance calculations run locally.
 
     Strategies subclass Backtester and implement three hooks.
 
@@ -213,8 +213,8 @@ def _env_int(name: str, default: int) -> int:
 
 class Backtester(SDKClientMixin, ReportingMixin):
     """
-    Strategy backtester: fetches market data (QuantJourney API, yfinance, or a
-    bundled sample dataset) and runs user-defined strategy logic locally.
+    Run strategy logic locally with sample data, local observations,
+    yfinance or prepared data from QuantJourney Data Gateway.
 
     Write a strategy by subclassing and implementing the hooks:
 

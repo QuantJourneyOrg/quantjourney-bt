@@ -2,11 +2,16 @@
 
 A Python-native backtesting engine for reproducible portfolio research.
 
+Source version: **0.15.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+
+The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.
+The [nine fundamental strategies](#quarterly-fundamental-strategies) use quarterly reports to screen companies, compare peers and test price confirmation.
+
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300&v=0.14.0)](https://pypi.org/project/quantjourney-bt/0.14.0/)
+[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)]()
-[![API](https://img.shields.io/badge/API-QuantJourney%20Cloud-1B4F72)](https://quantjourney.cloud)
+[![QuantJourney Data Gateway](https://img.shields.io/badge/QuantJourney-Data%20Gateway-1B4F72)](https://api.quantjourney.cloud/)
 [![Changelog](https://img.shields.io/badge/Changelog-backtester.quantjourney.cloud-111827)](https://backtester.quantjourney.cloud/changelog)
 
 QuantJourney Backtester turns strategy ideas into auditable research packets:
@@ -29,9 +34,11 @@ The notebooks use deterministic sample prices. They do not reproduce the archive
 Colab and Kaggle can require sign-in. Enable Internet access for the package installation.
 
 <details>
-<summary>Explore all 66 research notebooks</summary>
+<summary>Explore all 75 research notebooks</summary>
 
-Choose a notebook below. For Kaggle, use a direct link where available or download the notebook and import it into your workspace.
+For W42–W50, run the notebook from the repository root or upload the 0.15.0 source ZIP when Colab prompts you.
+A notebook file alone lacks the strategy code and synthetic inputs. See the [fundamental strategy guide](_docs/cross-sectional.md).
+For the other notebooks, use the Kaggle link or import the downloaded notebook into your workspace.
 
 | Notebook | Research question | Colab | Kaggle |
 | --- | --- | --- | --- |
@@ -96,6 +103,15 @@ Choose a notebook below. For Kaggle, use a direct link where available or downlo
 | [W39](notebooks/W39.ipynb) | How much exposure and turnover does a long-short book produce? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W39.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/W39.ipynb) |
 | [W40](notebooks/W40.ipynb) | What can price and volume reveal about liquidity? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W40.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/W40.ipynb) |
 | [W41](notebooks/W41.ipynb) | How do frozen holdings respond to stress scenarios? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W41.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/W41.ipynb) |
+| [W42](notebooks/W42.ipynb) | How do debt and accruals change a profitability ranking? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W42.ipynb) + source ZIP | Requires checkout |
+| [W43](notebooks/W43.ipynb) | Which stocks look inexpensive against earnings, cash flow and equity? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W43.ipynb) + source ZIP | Requires checkout |
+| [W44](notebooks/W44.ipynb) | Does a separate value rank change the quality portfolio? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W44.ipynb) + source ZIP | Requires checkout |
+| [W45](notebooks/W45.ipynb) | Which businesses improved against the previous year? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W45.ipynb) + source ZIP | Requires checkout |
+| [W46](notebooks/W46.ipynb) | Does price momentum change the quality selection? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W46.ipynb) + source ZIP | Requires checkout |
+| [W47](notebooks/W47.ipynb) | Which companies pass all three financial limits? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W47.ipynb) + source ZIP | Requires checkout |
+| [W48](notebooks/W48.ipynb) | Which companies grew sales, earnings and operating margin together? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W48.ipynb) + source ZIP | Requires checkout |
+| [W49](notebooks/W49.ipynb) | Which high-yield stocks generate the most cash per unit of assets? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W49.ipynb) + source ZIP | Requires checkout |
+| [W50](notebooks/W50.ipynb) | Does the price trend confirm profitability and earnings growth? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/W50.ipynb) + source ZIP | Requires checkout |
 | [WF01](notebooks/WF01.ipynb) | What survives rolling walk-forward refits? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/WF01.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/WF01.ipynb) |
 | [WF02](notebooks/WF02.ipynb) | What happens when the training window expands? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/WF02.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/WF02.ipynb) |
 | [WF03](notebooks/WF03.ipynb) | What changes when evaluation uses an anchored window and purge gap? | [Colab](https://colab.research.google.com/github/QuantJourneyOrg/quantjourney-bt/blob/main/notebooks/WF03.ipynb) | [Download](https://raw.githubusercontent.com/QuantJourneyOrg/quantjourney-bt/main/notebooks/WF03.ipynb) |
@@ -116,15 +132,19 @@ Choose a notebook below. For Kaggle, use a direct link where available or downlo
 
 ## Installation
 
-Use an activated virtual environment with Python 3.11 or newer.
+Use Python 3.11 or newer in a virtual environment. Install the library from PyPI to use it in your own project.
 
 ```bash
 pip install quantjourney-bt
 ```
 
-Current PyPI release: **0.14.0**. The public package supports Python 3.11 and newer.
+See [PyPI](https://pypi.org/project/quantjourney-bt/) for the latest published version and release history.
 
 To update an existing installation, run `python -m pip install --upgrade quantjourney-bt`.
+Check the loaded version with `python -c "from backtester.version import __version__; print(__version__)"`.
+
+For the example strategies, notebooks and synthetic data, use the [repository](https://github.com/QuantJourneyOrg/quantjourney-bt).
+From the repository root, install the checkout with `python -m pip install -e ".[data,reports,wf]"` in its own virtual environment.
 
 <details>
 <summary>Alternative installation and local development</summary>
@@ -178,14 +198,59 @@ See [Reports](#reports) for the output file list.
 
 On Windows, use `strategy.bat` and a Windows output path. See [Windows setup](WINDOWS.md).
 
-For historical market data, see [Local data input](#local-data-input) below.
-Cloud preparation requires QuantJourney credentials; see [Quick Start](#quick-start).
+## Choose a data source
+
+| Input | How to use it | Access |
+|---|---|---|
+| Bundled sample | Run with `--sample-data` to check the installation. | Offline, no key |
+| [Your own market history](#local-data-input) | Pass a CSV or Parquet file with `--data-file`, or a pandas DataFrame in Python. | Offline once the data is available |
+| [Yahoo Finance](_local/README.md) | Download data with the repository helper, then replay the file locally. | Internet for the download, no QuantJourney account |
+| [QuantJourney Data Gateway](https://api.quantjourney.cloud/) | Request prepared market data with the [launcher](#quick-start). | `QJ_API_KEY` with Backtester access |
+| [Quarterly statements](_docs/cross-sectional.md) | Capture with the FMP or EODHD adapter, then replay local files. | `FMP_API_KEY` or `EOD_API_KEY` for capture under your provider plan |
+
+Use the key for the selected service only. The 0.15.0 adapters do not need a QuantJourney account.
+Keep provider keys in the process environment and exclude data captures from version control.
+
+## Quarterly fundamental strategies
+
+Which companies qualify for a portfolio when each report becomes available?
+[W42–W50](_docs/cross-sectional.md) compare quality, value and four screens. W47 and W48 test each company independently. W49 narrows the candidate list twice. W50 checks a price trend.
+Use [dated membership and factor diagnostics](_docs/cross-sectional.md#replay-membership-and-evaluate-a-factor) to restrict the ranking and check later returns.
+Version 0.15.0 includes the financial statement adapters and ranking functions. The examples below also need the strategy files and test fixtures from the repository.
+
+Run this example from the repository root with the project environment active.
+
+```bash
+export QJ_FUNDAMENTALS_FILE=tests/fixtures/observations/fundamentals.csv
+./strategy.sh example_weights_42_cross_sectional_quality --sample-data
+unset QJ_FUNDAMENTALS_FILE
+```
+
+Open `reports/W42_Quality_SYNTHETIC/comparison.csv` for the strategy and reference ledgers.
+Check `scores.csv`, `fills.csv` and `run_metadata.json` for ranks, execution and selected filing versions.
+The test records and sample prices are synthetic. They demonstrate the calculation only.
+For licensed data, follow the [FMP and EODHD capture instructions](_docs/cross-sectional.md#capture-fmp-data).
+Both workflows measure filing delays on a fixed list of stocks. Later revisions and survivorship can affect the result.
+
+Each strategy contains its universe, required fields, score, allocation and costs.
+Compare percentile ranks with z-scores in [W42](strategies/example_weights_42_cross_sectional_quality.py).
+List the adapter fields before you request any data.
+
+```python
+from backtester.observations import eodhd, fmp
+from strategies.example_weights_42_cross_sectional_quality import Quality
+
+for provider in (fmp, eodhd):
+    print(provider.available_fields())
+    print(provider.describe_field("total_debt"))
+    print(provider.validate_fields(Quality.required_fields))
+```
 
 <a id="local-data-input-source-checkout"></a>
 
 ## Local Data Input
 
-The [PyPI package](https://pypi.org/project/quantjourney-bt/0.14.0/) accepts CSV files, Parquet files and pandas DataFrames.
+QuantJourney Backtester accepts CSV files, Parquet files and pandas DataFrames.
 Install `quantjourney-bt[parquet]` for Parquet support.
 The Yahoo downloader and examples in the [_local guide](_local/README.md) require a source checkout.
 Run the following commands from the repository root.
@@ -296,7 +361,7 @@ interactive dashboards, execution traces, and PDF tear sheets.
 
 Your strategy code, signals, portfolio accounting, order simulation, metrics,
 plots, generated reports, and run artifacts stay local. CSV input stays offline.
-QuantJourney Cloud supplies the optional authenticated market-data preparation path.
+QuantJourney Data Gateway prepares market data on request. The local sample and saved input files work offline.
 
 ## What It Is Not
 
@@ -387,7 +452,8 @@ it gives the package a quick install/import/report safety check before release.
 
 ## Documentation
 
-- [Local CSV guide](_docs/local-csv.md) - setup, examples, CSV format, and local report files.
+- [Quarterly fundamentals and cross-sectional research](_docs/cross-sectional.md) - W42–W50, FMP and EODHD capture, input columns and timing.
+- [Local data guide](_docs/local-csv.md) - CSV, Parquet, DataFrame, Yahoo downloads and local reports.
 - [Romano–Wolf stepdown](_docs/multiple-testing.md) - family-corrected p-values for many strategy variants.
 - [Permutation test](_docs/permutation-test.md) - a strategy or a whole search against shifted weights and scrambled prices.
 - [Block-bootstrap Monte Carlo](_docs/monte-carlo-bootstrap.md) - drawdown and return ranges from resampled blocks.
@@ -431,7 +497,7 @@ use `skills/qj-strategy-reviewer/SKILL.md`; to make sense of the output, use
 
 ## Quick Start
 
-For a full catalog of all 66 example strategies — each with a one-line
+For a full catalog of all 75 Python examples — each with a one-line
 description, source links and available result links — see
 [strategies/README.md](strategies/README.md) or the summary below.
 
@@ -463,7 +529,7 @@ Run repository checks:
 pytest -q
 ```
 
-Run a real backtest after setting credentials:
+Use the QuantJourney Data Gateway to request market data after you configure access.
 
 ```bash
 export QJ_API_KEY="..."
@@ -476,7 +542,7 @@ panel with the affected field and a suggested fix. Normal runs omit the raw
 response and traceback; set `QJ_LOG_LEVEL=DEBUG` when technical request details
 are needed.
 
-Run all strategies sequentially through the same launcher:
+Run the examples in sequence. Install the `wf` extra for WF05. W42–W50 also need the [fundamental inputs](_docs/cross-sectional.md).
 
 ```bash
 export QJ_API_KEY="..."
@@ -502,11 +568,11 @@ without printing a Python traceback.
 
 ## Strategy Catalog
 
-The repository ships **66 runnable example strategies** — 41 weight-based, 20
-order-based, and 5 walk-forward / optimization. Source and available result
-links are in the [full catalog](strategies/README.md); a summary follows.
+The 0.15.0 checkout contains **75 Python examples**. The [trading catalogue](https://backtester.quantjourney.cloud/strategies)
+lists 54 strategies. The other examples cover 16 research diagnostics and five validation or optimization workflows.
+The [full catalog](strategies/README.md) groups all examples by execution mode.
 
-**Weight-based (41)** — target-weight portfolios, market-neutral long/short, and risk overlays:
+**Weight-based (50)** — target-weight portfolios, market-neutral long/short, and risk overlays:
 
 | # | Strategy | Idea | Code | Results |
 |:--|:--|:--|:--|:--|
@@ -551,6 +617,15 @@ links are in the [full catalog](strategies/README.md); a summary follows.
 | W39 | Exposures + Turnover | Monthly long/short momentum book: long and short exposure, dollar turnover, volume participation | [source](strategies/example_weights_39_exposures_turnover.py) | Sample or local replay; see [guide](docs/exposures-turnover.md) |
 | W40 | Liquidity | Amihud illiquidity per stock and for the long and short books; zero-return days and daily range | [source](strategies/example_weights_40_liquidity.py) | Sample or local replay; see [guide](docs/liquidity.md) |
 | W41 | Stress Scenarios | Historical windows and one-day versus constant shocks on the holdings of a momentum book | [source](strategies/example_weights_41_stress_scenarios.py) | Sample or local replay; see [guide](docs/stress-scenarios.md) |
+| W42 | Quality | How do debt and accruals change a profitability ranking? | [source](strategies/example_weights_42_cross_sectional_quality.py) | [Local replay](_docs/cross-sectional.md) |
+| W43 | Value | Which stocks look inexpensive against earnings, cash flow and equity? | [source](strategies/example_weights_43_value.py) | [Local replay](_docs/cross-sectional.md) |
+| W44 | Quality and Value | Does a separate value rank change the quality portfolio? | [source](strategies/example_weights_44_quality_value.py) | [Local replay](_docs/cross-sectional.md) |
+| W45 | Fundamental Momentum | Which businesses improved against the previous year? | [source](strategies/example_weights_45_fundamental_momentum.py) | [Local replay](_docs/cross-sectional.md) |
+| W46 | Quality and Price Momentum | Does price momentum change the quality selection? | [source](strategies/example_weights_46_quality_price_momentum.py) | [Local replay](_docs/cross-sectional.md) |
+| W47 | Absolute screening | Which companies pass all three financial limits? | [source](strategies/example_weights_47_absolute_screen.py) | [Local replay](_docs/cross-sectional.md) |
+| W48 | Fundamental improvement | Which companies grew sales, earnings and operating margin together? | [source](strategies/example_weights_48_fundamental_improvement.py) | [Local replay](_docs/cross-sectional.md) |
+| W49 | Sequential screening | Which high-yield stocks generate the most cash per unit of assets? | [source](strategies/example_weights_49_sequential_screen.py) | [Local replay](_docs/cross-sectional.md) |
+| W50 | Fundamental and technical confirmation | Does the price trend confirm profitability and earnings growth? | [source](strategies/example_weights_50_trend_confirmation.py) | [Local replay](_docs/cross-sectional.md) |
 
 W23-W25 are price-return research proxies. They do not apply FX lots or futures
 multipliers to PnL and do not model financing, margin, or controlled futures

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 QuantJourney.
 # Licensed under the Apache License 2.0.
 
-"""Optional, single-instrument replay of declared observation availability."""
+"""Observation replay. See fundamentals for multi-company fiscal versions."""
 
 from __future__ import annotations
 

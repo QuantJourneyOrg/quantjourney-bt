@@ -1,6 +1,6 @@
 Tags: backtester, observations, local-data
 Created: 2026-11-04
-Updated: 2026-11-04
+Updated: 2026-12-24
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -8,7 +8,8 @@ Repos: quantjourney-bt
 
 Status: implemented in the source checkout. This addition is not a tagged package release.
 The optional `backtester.observations` module handles availability, freshness and provenance.
-It supports one instrument and weight mode. Existing execution, costs and price loading stay unchanged.
+Use `ObservationBacktester` for one instrument. For multiple companies, use [FundamentalBacktester](cross-sectional.md).
+Both use weight mode. The quarterly extension builds one observation history per company.
 
 ## Module boundaries
 
@@ -206,9 +207,9 @@ Use the same base class and `observations_at()` call, then define your own rule,
 Identifier columns named `symbol`, `ticker`, `instrument` or `asset`, in any case, must match the declared instrument.
 Mixed instruments are rejected. The extension does not expand the local price loader's asset or frequency support.
 
-## Multiple instruments: planned extension
+## Multiple independent sentiment streams (proposed)
 
-Status: design only. The current constructor accepts one observation stream for one instrument.
+This design applies to `ObservationBacktester`. Its constructor accepts one observation stream for one instrument.
 It rejects a multi-instrument configuration. The mapping below is a proposed interface, not runnable current code:
 
 ```python
@@ -271,9 +272,11 @@ Metadata failures stop the run. A strategy must call `observations_at`; evidence
 
 ## Changelog
 
+- 2026-12-24 — Document multi-company fiscal versions and the W26 boundary — ADR-431.
+
 - 2026-11-04 — Expand module boundaries, archive fields, report instructions and the planned multi-instrument design — owner documentation request.
 - 2026-11-04 — Add shared observation replay, the Adanos adapter, explicit W26 settings and focused verification — PR #6 adaptation.
 
 ## Roadmap
 
-- Multiple-instrument streams — design documented above; not implemented; no date is set.
+- Multiple independent sentiment streams — design documented above; not implemented; no date is set.
