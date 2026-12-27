@@ -15,6 +15,14 @@ Enable the tracked hooks once in every fresh clone:
 git config core.hooksPath .githooks
 ```
 
+## Release notes for 0.16.0
+
+The package includes three new modules in `backtester.research`.
+Use [the quarterly study guide](../_docs/cross-sectional.md#check-a-quarterly-study)
+to compare a base run with rolling tests, capacity estimates and execution shocks.
+Use the source checkout for the W42–W46 strategy classes.
+The modules use existing dependencies. The release includes no market data or generated portfolio reports.
+
 ## Release notes for 0.15.0
 
 The [fundamental research extension](../_docs/cross-sectional.md) replays versioned quarterly data for several companies.

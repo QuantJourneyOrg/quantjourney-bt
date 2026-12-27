@@ -1,12 +1,12 @@
 Tags: backtester, local-data, csv
 Created: 2026-10-31
-Updated: 2026-12-26
+Updated: 2026-12-27
 ADRs: ADR-431
 Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-Version `0.15.0` accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
+Version `0.16.0` accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
 Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
@@ -302,6 +302,8 @@ The configured SPY benchmark was absent. The chart did not substitute another in
 These checks establish execution and input consistency, not investment performance validity.
 
 ## Changelog
+
+- 2026-12-27 — Update the source version for quarterly validation. ADR-431.
 
 - 2026-12-26 — Explain the local input and access requirements for 0.15.0. — ADR-431
 

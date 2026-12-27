@@ -1,5 +1,18 @@
 # QuantJourney Backtester Changelog
 
+## 0.16.0 - 2026-12-27
+
+### Quarterly strategy validation
+- Replay long-only equity targets at the next open. Exclude stocks before their first quote and reject missing sessions after listing.
+- Compare holding counts and cash reserves. Refit on rolling training windows with a gap before each test. Save training decisions and out-of-sample returns.
+- Check daily account values against the strategy run. Trace quarterly decisions through order retries and fills.
+
+### Trading capacity and research diagnostics
+- Estimate market impact from each stock's previous 20 sessions of volume and volatility. Compare account sizes and execution shocks.
+- Reconcile positions, cash, commissions and slippage. Compare the strategy with its eligible equal-weight basket.
+- Export paired return tests, bootstrap estimates, crisis coverage and stress scenarios. Supply the random seed and sample counts explicitly.
+- The capacity study estimates costs. It does not impose a participation limit or guarantee that orders can fill.
+
 ## 0.15.0 - 2026-12-26
 
 ### Quarterly statements and historical availability

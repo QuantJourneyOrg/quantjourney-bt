@@ -221,6 +221,9 @@ sdist _docs/monte-carlo-bootstrap.md
 
 # Research toolkit 4/10: parameter robustness
 both backtester/research/__init__.py
+both backtester/research/analysis.py
+both backtester/research/capacity.py
+both backtester/research/validation.py
 both backtester/research/evaluation.py
 both backtester/walkforward/statistics/parameter_topology.py
 sdist docs/parameter-robustness.md

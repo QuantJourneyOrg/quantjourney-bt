@@ -137,7 +137,7 @@ before execution, so no trades or report are created.
 
 ## Local data input (source checkout)
 
-The 0.15.0 source and the published package support CSV, Parquet and pandas DataFrame input.
+The 0.16.0 source and the published package support CSV, Parquet and pandas DataFrame input.
 Local replay needs no QuantJourney account. The download helper and launchers require the checkout.
 Follow [_local/README.md](_local/README.md) to install the extras and download a snapshot.
 

@@ -1,12 +1,12 @@
 Tags: backtester, fundamentals, research, cross-sectional, FMP, EODHD
 Created: 2026-12-24
-Updated: 2026-12-25
+Updated: 2026-12-27
 ADRs: ADR-431 (proposed execution and data constraints)
 Repos: quantjourney-bt
 
 # Rank companies with quarterly reports
 
-Use version 0.15.0 to compare companies on the same decision date.
+Use version 0.16.0 to compare companies on the same decision date.
 Each example runs an independent equal-weight reference. The number of selected stocks depends on the rule.
 Both portfolios use the same eligible companies, costs and execution rules.
 
@@ -353,7 +353,55 @@ A missing entry or exit for any scored security invalidates the date for that ho
 The same applies when the security count is less than the group count.
 Results exclude costs, portfolio constraints and cash flows. Overlapping periods can share returns.
 
+## Check a quarterly study
+
+Use the source checkout for the strategy classes and data reader.
+The three research modules also ship in the Python package.
+Use daily USD prices and an archive of dated reports.
+Use `listed_study` for the base run if the stocks have different first quote dates.
+The loader rejects gaps after the first quote.
+Use the same prices and reports for both runs.
+
+The example below assumes that you have run W45 and have its `comparison.csv`.
+Set `dataset` to the input directory and `strategy_directory` to the folder with that file.
+Use an empty `output_directory`. Supply all three directories as `pathlib.Path` objects.
+Use enough history for the training period and at least one test year.
+
+```python
+import pandas as pd
+
+from backtester.research.validation import Quarterly, experiments
+from strategies.example_weights_45_fundamental_momentum import FundamentalMomentum
+from strategies.fundamentals import read_archive
+
+replay = Quarterly(
+    FundamentalMomentum,
+    read_archive(dataset / "fundamentals.csv"),
+    pd.read_csv(dataset / "prices.csv"),
+)
+settings = {
+    "training_years": 5,
+    "purge_sessions": 5,
+    "holdings": [2, 3, 4],
+    "reserves_pct": [0, 5, 10],
+    "accounts_usd": [100000, 1000000, 10000000],
+}
+results = experiments(output_directory, strategy_directory, replay, settings)
+```
+
+Include the strategy's initial holding count and reserve in the grid.
+Use integer percentages from 0 to 99. A fully invested account has a zero cash reserve.
+The replay checks daily account values against the base run.
+Each test year starts a separate account. The linked test returns exclude liquidation costs between accounts.
+Use `validation/folds.csv` to check the gap and the selected parameters.
+Use `capacity/fills.csv` to inspect participation and cost for each fill.
+The model uses the previous 20 sessions for volume and volatility. It does not limit order size to that volume.
+Use `backtester.research.analysis` to reconcile the fills and compare the two accounts.
+Supply the random seed and sample counts for each comparison.
+
 ## Changelog
+
+- 2026-12-27 — Describe the local quarterly replay and its checks. ADR-431.
 
 - 2026-12-25 — Document four additional screens and variable basket sizes. ADR-431 (proposed).
 

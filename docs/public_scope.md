@@ -31,7 +31,7 @@ documents what ships here versus what is provided by the hosted platform.
   folds with explicit pre-OOS purging; fail-closed date-bounded refits; grid
   search and Optuna (TPE); deflated Sharpe with effective-trial reporting;
   rolling top-K rank stability and overfit-ratio interpretation.
-- 75 Python examples in the 0.15.0 source (50 weight-based, 20 order-based, 5 validation or optimization workflows)
+- 75 Python examples in the 0.16.0 source (50 weight-based, 20 order-based, 5 validation or optimization workflows)
   with sample modes that require no account. W26 uses an explicitly empty
   observation archive by default. W42–W50 accept versioned USD statements from local files, FMP or EODHD and
   compare quarterly selections with an eligible equal-weight basket.

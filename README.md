@@ -2,14 +2,14 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.15.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
-Current PyPI release: [**0.15.0**](https://pypi.org/project/quantjourney-bt/0.15.0/).
+Source version: **0.16.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+[Current PyPI release](https://pypi.org/project/quantjourney-bt/).
 
 The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.
 The [nine fundamental strategies](#quarterly-fundamental-strategies) use quarterly reports to screen companies, compare peers and test price confirmation.
 
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/0.15.0/)
+[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)]()
 [![QuantJourney Data Gateway](https://img.shields.io/badge/QuantJourney-Data%20Gateway-1B4F72)](https://api.quantjourney.cloud/)
@@ -37,7 +37,7 @@ Colab and Kaggle can require sign-in. Enable Internet access for the package ins
 <details>
 <summary>Explore all 75 research notebooks</summary>
 
-For W42–W50, run the notebook from the repository root or upload the 0.15.0 source ZIP when Colab prompts you.
+For W42–W50, run the notebook from the repository root or upload the 0.16.0 source ZIP when Colab prompts you.
 A notebook file alone lacks the strategy code and synthetic inputs. See the [fundamental strategy guide](_docs/cross-sectional.md).
 For the other notebooks, use the Kaggle link or import the downloaded notebook into your workspace.
 
@@ -135,7 +135,7 @@ For the other notebooks, use the Kaggle link or import the downloaded notebook i
 
 Use Python 3.11 or newer in a virtual environment. Install the library from PyPI to use it in your own project.
 
-The fundamental adapters require version 0.15.0 or later. For W42–W50, use the [0.15.0 source checkout](https://github.com/QuantJourneyOrg/quantjourney-bt/tree/v0.15.0) and the editable installation below. The checkout includes the strategy files and synthetic inputs.
+The fundamental adapters require version 0.15.0 or later. For W42–W50, use the [0.16.0 source checkout](https://github.com/QuantJourneyOrg/quantjourney-bt/tree/v0.16.0) and the editable installation below. The checkout includes the strategy files and synthetic inputs.
 
 ```bash
 pip install quantjourney-bt
@@ -211,7 +211,7 @@ On Windows, use `strategy.bat` and a Windows output path. See [Windows setup](WI
 | [QuantJourney Data Gateway](https://api.quantjourney.cloud/) | Request prepared market data with the [launcher](#quick-start). | `QJ_API_KEY` with Backtester access |
 | [Quarterly statements](_docs/cross-sectional.md) | Capture with the FMP or EODHD adapter, then replay local files. | `FMP_API_KEY` or `EOD_API_KEY` for capture under your provider plan |
 
-Use the key for the selected service only. The 0.15.0 adapters do not need a QuantJourney account.
+Use the key for the selected service only. The 0.16.0 adapters do not need a QuantJourney account.
 Keep provider keys in the process environment and exclude data captures from version control.
 
 ## Quarterly fundamental strategies
@@ -229,7 +229,7 @@ Start with the reports available before each decision. Choose a rule according t
 The [fundamental research guide](_docs/cross-sectional.md) covers 24 quarterly statement fields, 14 built-in measures and historical market capitalization.
 W42–W46 limit extreme values before ranking companies. W42 also lets you compare percentile ranks with z-scores.
 Use [dated membership and factor diagnostics](_docs/cross-sectional.md#replay-membership-and-evaluate-a-factor) to restrict the ranking and check later returns.
-Version 0.15.0 includes the financial statement adapters and ranking functions. The examples below also need the strategy files and test fixtures from the repository.
+Version 0.16.0 includes the financial statement adapters and ranking functions. The examples below also need the strategy files and test fixtures from the repository.
 
 Run this example from the repository root with the project environment active.
 
@@ -257,6 +257,19 @@ for provider in (fmp, eodhd):
     print(provider.describe_field("total_debt"))
     print(provider.validate_fields(Quality.required_fields))
 ```
+
+### Check a quarterly strategy in 0.16.0
+
+Use [quarterly validation](_docs/cross-sectional.md#check-a-quarterly-study) to replay W42–W46 with your own daily equity prices and dated reports.
+Check the account against the base run. Compare different holding counts and cash reserves.
+For each test year, the engine selects parameters from earlier data.
+
+- [Validation](backtester/research/validation.py) saves training windows, parameter choices, test returns and order history.
+- [Capacity](backtester/research/capacity.py) estimates trading costs for each account size from prior volume and volatility.
+- [Analysis](backtester/research/analysis.py) checks fills and portfolio balances and measures uncertainty against a benchmark.
+
+The workflow assumes long positions, quarterly decisions and execution at the next open.
+A simulated fill can exceed historical trading volume. Check participation before you interpret a capacity estimate.
 
 <a id="local-data-input-source-checkout"></a>
 
@@ -580,7 +593,7 @@ without printing a Python traceback.
 
 ## Strategy Catalog
 
-The 0.15.0 checkout contains **75 Python examples**. The [trading catalogue](https://backtester.quantjourney.cloud/strategies)
+The 0.16.0 checkout contains **75 Python examples**. The [trading catalogue](https://backtester.quantjourney.cloud/strategies)
 lists 54 strategies. The other examples cover 16 research diagnostics and five validation or optimization workflows.
 The [full catalog](strategies/README.md) groups all examples by execution mode.
 
