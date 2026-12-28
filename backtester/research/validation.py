@@ -132,7 +132,7 @@ def summary(
         total=total,
         cagr=(1 + total) ** (1 / years) - 1,
         sharpe=(r.mean() - resolve_risk_free_rate(risk_free_rate) / 252) / r.std() * np.sqrt(252)
-        if r.std() > 0
+        if r.std() > 0 and r.max() > r.min()
         else None,
         drawdown=(nav / nav.cummax() - 1).min(),
         turnover=float(one_way * 252 / len(nav)),
@@ -743,7 +743,7 @@ async def weight_windows(
 
     def stats(nav: Any) -> dict[str, Any]:
         r = nav.pct_change(fill_method=None).iloc[1:]
-        if len(r) < 2 or not r.std() > 0:
+        if len(r) < 2 or r.max() == r.min() or not r.std() > 0:
             raise ValueError("Undefined training risk")
         return dict(
             sharpe=(r.mean() - resolve_risk_free_rate(risk_free_rate) / 252)
@@ -918,7 +918,7 @@ def selection(
 
     r = r.sort_index(axis=1)
     rate = resolve_risk_free_rate(risk_free_rate)
-    sr = (r.mean() - rate / 252) / r.std()
+    sr = (r.mean() - rate / 252) / r.std().where(r.max() > r.min())
     if not np.isfinite(sr).all():
         raise ValueError("Undefined daily Sharpe")
     best = sr.idxmax()
@@ -945,8 +945,8 @@ def selection(
     for train in combinations(range(8), 4):
         mask = np.isin(blocks, train)
         a, b = split_returns.loc[mask], split_returns.loc[~mask]
-        fit = (a.mean() / a.std()).round(12)
-        test = (b.mean() / b.std()).round(12)
+        fit = (a.mean() / a.std().where(a.max() > a.min())).round(12)
+        test = (b.mean() / b.std().where(b.max() > b.min())).round(12)
         valid = bool(
             np.isfinite(fit).all()
             and np.isfinite(test).all()

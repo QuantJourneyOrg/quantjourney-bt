@@ -2,7 +2,7 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.17.1** (development candidate). [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+Source version: **0.17.2** (development candidate). [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
 Current PyPI release: [**0.16.0**](https://pypi.org/project/quantjourney-bt/0.16.0/).
 
 The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.

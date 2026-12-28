@@ -542,7 +542,7 @@ class MCPTRunner:
         nav_returns = getattr(portfolio_data, "returns_for_metrics", None)
         if nav_returns is not None and len(nav_returns) > 2:
             sd = float(nav_returns.std(ddof=1))
-            if sd > 0:
+            if sd > 0 and nav_returns.max() > nav_returns.min():
                 rf = self._config.risk_free_rate / float(periods_per_year)
                 engine_nav_sharpe = (float(nav_returns.mean()) - rf) / sd
 
@@ -703,9 +703,9 @@ class MCPTRunner:
 
         metric = self._config.metric
         if metric == "sharpe":
-            excess = returns - rf_per_period
-            sd = float(excess.std(ddof=1))
-            return float(excess.mean()) / sd if sd > 0 else float("nan")
+            from backtester.portfolio.calc.risk import sample_sharpe
+
+            return sample_sharpe(returns, rf_per_period)
         if metric == "total_return":
             return float(np.prod(1.0 + returns) - 1.0)
         # profit_factor

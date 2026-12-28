@@ -115,7 +115,11 @@ class MonteCarloSimulation:
             self.risk_free_rate
         )
         ann_std = sim_returns.std(axis=1, ddof=1 if T > 1 else 0) * np.sqrt(days_per_year)
-        sharpe = np.divide(ann_mean, ann_std, out=np.zeros_like(ann_mean), where=ann_std > 0)
+        valid = (np.ptp(sim_returns, axis=1) > 0) & (ann_std > 0) & np.isfinite(ann_std)
+        sharpe = ann_mean[valid] / ann_std[valid]
+        # Keep every wealth path. Only the Sharpe distribution drops undefined scores.
+        if not sharpe.size:
+            sharpe = np.array([np.nan])
 
         self.summary = {
             "n_sims": self.n_sims,

@@ -39,8 +39,10 @@ from backtester.walkforward.optimization.result import OptimizationResult
 # ═══════════════════════════════════════════════════════════════════════
 
 
-def _fmt(v: float, decimals: int = 4) -> str:
+def _fmt(v: float | None, decimals: int = 4) -> str:
     """Smart formatting: large numbers → 2dp, small → 4dp."""
+    if v is None or not np.isfinite(v):
+        return "n/a"
     if abs(v) >= 100:
         return f"{v:,.2f}"
     if abs(v) >= 1:
@@ -119,7 +121,7 @@ def optimization_summary_dict(result: OptimizationResult) -> dict[str, Any]:
         "failed": len(failed),
         "elapsed_seconds": result.elapsed_seconds,
         "elapsed_human": _duration(result.elapsed_seconds),
-        "best_objective": result.best_objective,
+        "best_objective": result.best_objective if np.isfinite(result.best_objective) else None,
         "early_stopped": result.early_stopped,
         "early_stop_reason": result.early_stop_reason,
         "avg_trial_time": result.elapsed_seconds / max(len(completed), 1),

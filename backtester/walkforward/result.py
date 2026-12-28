@@ -13,11 +13,13 @@ Licensed under the Apache License 2.0.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
 import pandas as pd
 
+from backtester.research.evaluation import _json_value
 from backtester.walkforward.folds.base import Fold
 
 # ── Per-Fold Result ───────────────────────────────────────────────────
@@ -105,7 +107,7 @@ class WalkForwardResult:
     config_dict: dict[str, Any]  # frozen copy of WalkForwardConfig.to_dict()
 
     # ── Aggregate OOS ──
-    oos_sharpe: float = 0.0
+    oos_sharpe: float = float("nan")
     oos_cagr: float = 0.0
     oos_max_dd: float = 0.0
     oos_returns: pd.Series | None = None
@@ -247,12 +249,16 @@ class WalkForwardResult:
         if self.cost_sensitivity is not None:
             d["cost_sensitivity"] = self.cost_sensitivity.to_dict(orient="records")
 
-        return d
+        return {key: _json_value(value) for key, value in d.items()}
 
     # ── Display ───────────────────────────────────────────────────────
 
     def summary(self) -> str:
         """Rich-ready summary string for console output."""
+
+        def score(v: float) -> str:
+            return f"{v:.2f}" if math.isfinite(v) else "n/a"
+
         lines = []
         scheme = self.config_dict.get("scheme", "?")
         train_m = self.config_dict.get("train_months", "?")
@@ -302,8 +308,8 @@ class WalkForwardResult:
             failed_tag = "  ← FAILED" if fr.fold_status != "ok" else ""
             lines.append(
                 f"{fr.fold.fold_id:>4} │ {is_period:<23} │ "
-                f"{fr.is_sharpe:>9.2f} │ {oos_period:<23} │ "
-                f"{fr.oos_sharpe:>10.2f}{failed_tag}"
+                f"{score(fr.is_sharpe):>9} │ {oos_period:<23} │ "
+                f"{score(fr.oos_sharpe):>10}{failed_tag}"
             )
 
         lines.append("─" * 80)
@@ -320,14 +326,15 @@ class WalkForwardResult:
         ci_str = ""
         if self.sharpe_ci_5pct is not None and self.sharpe_ci_95pct is not None:
             ci_str = f" [5%: {self.sharpe_ci_5pct:.2f}, 95%: {self.sharpe_ci_95pct:.2f}]"
-        lines.append(f"  {sr_label} {self.oos_sharpe:.2f}{ci_str}")
+        lines.append(f"  {sr_label} {score(self.oos_sharpe)}{ci_str}")
         lines.append(
-            f"  {cagr_label}  {self.oos_cagr:>7.1%}    Overfit Ratio: {self.overfit_ratio:.2f}"
+            f"  {cagr_label}  {self.oos_cagr:>7.1%}    Overfit Ratio: {score(self.overfit_ratio)}"
         )
         lines.append(
             f"  {dd_label}  {self.oos_max_dd:>7.1%}    Efficiency:    {self.efficiency:.2f}"
         )
-        lines.append(f"  Sharpe Decay:         {self.sharpe_decay:+.3f}/fold")
+        decay = f"{self.sharpe_decay:+.3f}/fold" if math.isfinite(self.sharpe_decay) else "n/a"
+        lines.append(f"  Sharpe Decay:         {decay}")
 
         if self.deflated_sharpe is not None:
             if self.deflated_sharpe_method == "pooled_walk_forward_dsr_style":

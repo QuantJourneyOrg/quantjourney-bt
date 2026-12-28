@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from backtester.research.evaluation import _json_value
 from backtester.utils.logger import logger
 
 
@@ -45,7 +46,7 @@ def save_checkpoint(
         }
 
     with open(checkpoint_file, "w") as f:
-        json.dump(data, f, indent=2)
+        json.dump(_json_value(data), f, indent=2, allow_nan=False)
 
 
 def load_checkpoint(

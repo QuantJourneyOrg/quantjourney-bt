@@ -142,16 +142,16 @@ class FoldRunner:
         is_cagr = is_metrics.get("cagr", float("nan"))
         oos_cagr = oos_metrics.get("cagr", float("nan"))
 
-        # Failed fold: empty/too-short NAV window → NaN metrics, never
-        # silent zeros (Sharpe 0.0 would be indistinguishable from a
-        # genuinely flat strategy).
-        fold_failed = oos_returns.empty or not np.isfinite(oos_sr) or not np.isfinite(is_sr)
-        if fold_failed:
-            or_val = float("nan")
-            eff = float("nan")
-        else:
-            or_val = overfit_ratio(is_sr, oos_sr)
-            eff = efficiency(is_cagr, oos_cagr)
+        # Flat windows have valid returns. Excluding them would remove cash days.
+        fold_failed = (
+            oos_returns.empty
+            or not np.isfinite(
+                [is_cagr, oos_cagr, is_metrics["volatility"], oos_metrics["volatility"]]
+            ).all()
+        )
+        defined = np.isfinite(is_sr) and np.isfinite(oos_sr)
+        or_val = overfit_ratio(is_sr, oos_sr) if defined and not fold_failed else float("nan")
+        eff = efficiency(is_cagr, oos_cagr) if not fold_failed else float("nan")
 
         # Sanity warnings
         warnings = []
@@ -161,6 +161,8 @@ class FoldRunner:
                 "NAV window; metrics are NaN and the fold is excluded from "
                 "aggregates"
             )
+        elif not defined:
+            warnings.append(f"Fold {self._fold.fold_id}: undefined Sharpe. Return dates retained.")
         if self._backtester_factory is None:
             warnings.append(
                 f"Fold {self._fold.fold_id}: slice diagnostics mode — metrics "
@@ -264,9 +266,10 @@ class FoldRunner:
         """Extract daily returns for a date window."""
         pdata = portfolio_data if portfolio_data is not None else self._portfolio_data
         nav = pdata.net_asset_value
-        returns = nav.pct_change()
-        window_returns = returns.loc[(returns.index >= start) & (returns.index <= end)].dropna()
-        if len(window_returns) < 1:
+        # Only the first NAV has no predecessor. Internal gaps invalidate the window.
+        returns = nav.pct_change(fill_method=None).iloc[1:]
+        window_returns = returns.loc[(returns.index >= start) & (returns.index <= end)]
+        if not np.isfinite(window_returns.to_numpy(dtype=float, na_value=np.nan)).all():
             return pd.Series(dtype=float)
         return window_returns
 
@@ -286,8 +289,7 @@ class FoldRunner:
         returns = self._get_returns_for_window(start, end, portfolio_data=portfolio_data)
 
         if returns.empty or len(returns) < 2:
-            # Empty/too-short window → NaN, NOT zeros: a fabricated
-            # Sharpe of 0.0 is indistinguishable from a flat strategy.
+            # An incomplete history cannot supply a valid score.
             nan = float("nan")
             return {
                 "sharpe": nan,
@@ -322,9 +324,11 @@ class FoldRunner:
         vol = returns.std() * np.sqrt(periods_per_year)
 
         # Sharpe
-        rfr_daily = self._risk_free_rate / periods_per_year
-        excess = returns.mean() - rfr_daily
-        sharpe = excess / returns.std() * np.sqrt(periods_per_year) if returns.std() > 0 else 0.0
+        from backtester.portfolio.calc.risk import sample_sharpe
+
+        sharpe = sample_sharpe(
+            returns.to_numpy(dtype=float), self._risk_free_rate / periods_per_year, periods_per_year
+        )
 
         # Max drawdown
         nav = (1.0 + returns).cumprod()

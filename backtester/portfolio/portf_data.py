@@ -297,7 +297,7 @@ class PortfolioData:
             rate = resolve_risk_free_rate(self.risk_free_rate)
             excess_returns = metric_returns - rate / periods_per_year
             std_dev = excess_returns.std()
-            if std_dev > 0:
+            if std_dev > 0 and metric_returns.max() > metric_returns.min():
                 self.sharpe_ratio = excess_returns.mean() / std_dev * np.sqrt(periods_per_year)
 
     # Properties -----------------------------------------------------------------

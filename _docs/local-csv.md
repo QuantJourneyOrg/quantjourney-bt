@@ -6,7 +6,7 @@ Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-The local `0.17.1` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
+The local `0.17.2` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
 Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
@@ -322,7 +322,7 @@ Use the previous 20 sessions to estimate volume and volatility for each instrume
 Repeat the simulation for each account size. Increase volatility, reduce volume and increase fees in separate runs.
 The model estimates price impact. It does not guarantee that the market can fill the order.
 
-## Check a 0.17.1 replay
+## Check a 0.17.2 replay
 
 Keep the input order for simultaneous instructions. The engine executes opening events before intraday and closing events.
 Within an event, the existing order type priority applies first. Submission order breaks ties across all instruments.
@@ -334,6 +334,11 @@ Margin depends on the instrument contract. The simulator does not charge interes
 
 Use `compute_advanced_turnover()` for trades. Use `compute_half_weight_change()` to include drift.
 The old `compute_turnover()` method returns half the absolute weight change and issues a deprecation warning.
+
+With constant returns, the Sharpe ratio is undefined. The Python calculation returns NaN.
+The walk-forward JSON shows null. The account history keeps all valid dates.
+The optimizer excludes undefined scores. If all trials fail, there is no winning parameter set.
+The bootstrap excludes draws with constant returns. If no valid draw remains, there is no interval.
 
 Set `risk_free_rate` as an annual fraction. An explicit zero takes precedence over `QJ_RF_RATE_ANNUAL`.
 The default is zero if neither value exists. The engine divides the rate by the number of periods per year.
@@ -395,6 +400,8 @@ Compare the selected rule with the fixed rule on the same dates.
 The difference from linked returns also includes the change in starting positions and subsequent compounding.
 
 ## Changelog
+
+- 2026-12-28 — Explain undefined Sharpe scores in 0.17.2 — ADR-431.
 
 - 2026-12-28 — Explain order priority, funding limits, drift and validation in 0.17.1 — ADR-431.
 

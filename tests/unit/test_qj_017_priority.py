@@ -172,3 +172,162 @@ def test_fill_callback_cannot_reuse_a_cancelled_slot():
     )
     assert result.positions.iloc[-1].to_dict() == {"A": 1.0, "B": 0.0}
     assert [o.quantity for o in engine.pending_orders] == [2.0]
+
+
+@pytest.mark.parametrize("rate", [0.0, 0.02])
+def test_constant_sharpe_is_undefined_but_zero_excess_is_valid(rate):
+    import math
+
+    from backtester.portfolio.calc.montecarlo import MonteCarloSimulation
+    from backtester.portfolio.calc.risk import sharpe_ratio
+    from backtester.portfolio.crisis_analysis import _annualize_sharpe
+    from backtester.walkforward.statistics.aggregation import (
+        bootstrap_sharpe_ci,
+        compute_composite_metrics,
+    )
+
+    for constant in [0.0, 0.01]:
+        r = pd.Series([constant] * 30)
+        assert math.isnan(compute_composite_metrics(r, rate)["sharpe"])
+        assert math.isnan(sharpe_ratio(r.to_frame(), risk_free_rate=rate).iloc[0])
+        assert math.isnan(_annualize_sharpe(r, rate))
+        assert bootstrap_sharpe_ci(r, risk_free_rate=rate) is None
+        mc = MonteCarloSimulation(r, seed=7, n_sims=5, risk_free_rate=rate).run()
+        assert math.isnan(mc.summary["median_sharpe"])
+    assert math.isnan(compute_composite_metrics(pd.Series(dtype=float), rate)["sharpe"])
+    r = pd.Series([0.02, -0.02, 0.01, -0.01])
+    expected = -rate / 252 / r.std() * 252**0.5
+    assert compute_composite_metrics(r, rate)["sharpe"] == pytest.approx(expected)
+    assert sharpe_ratio(r.to_frame(), risk_free_rate=rate).iloc[0] == pytest.approx(expected)
+
+
+def test_constant_bootstrap_samples_do_not_add_zero_scores(monkeypatch):
+    import numpy as np
+
+    from backtester.walkforward.statistics import aggregation
+
+    r = pd.Series([0.0] * 19 + [0.03])
+    paths = iter([np.zeros(20, dtype=int), np.arange(20), np.zeros(20, dtype=int)])
+    monkeypatch.setattr(aggregation, "stationary_bootstrap_indices", lambda *args: next(paths))
+    value = r.mean() / r.std() * 252**0.5
+    result = aggregation.bootstrap_sharpe_ci(r, n_resamples=2, risk_free_rate=0.0)
+    assert result == pytest.approx((value, value))
+    assert aggregation.bootstrap_sharpe_ci(r, n_resamples=1, risk_free_rate=0.0) is None
+
+
+def test_constant_test_window_keeps_account_dates(tmp_path):
+    import json
+    import math
+    from types import SimpleNamespace
+
+    from backtester.walkforward.config import WalkForwardConfig
+    from backtester.walkforward.engine import WalkForwardEngine
+    from backtester.walkforward.folds.base import Fold
+    from backtester.walkforward.runner import FoldRunner
+
+    dates = pd.bdate_range("2020-01-01", periods=9)
+    nav = pd.Series([100, 103, 99, 102, 101, 101, 101, 101, 101], index=dates)
+    fold = Fold(0, "rolling", dates[0], dates[4], dates[5], dates[8], dates[4], None, None)
+    fr = FoldRunner(fold, SimpleNamespace(net_asset_value=nav), risk_free_rate=0.02).run()
+    assert math.isnan(fr.oos_sharpe) and fr.fold_status == "ok"
+    result = WalkForwardEngine(WalkForwardConfig(), risk_free_rate=0.02)._aggregate([fr])
+    assert result.oos_returns.index.equals(dates[5:])
+    assert math.isnan(result.oos_sharpe) and math.isnan(result.overfit_ratio)
+    assert result.oos_cagr == 0 and result.oos_nav.iloc[-1] == 1
+    data = result.to_dict()
+    assert data["oos_sharpe"] is None and data["folds"][0]["oos_sharpe"] is None
+    json.dumps(data, allow_nan=False)
+    from backtester.walkforward.persistence import save_checkpoint
+
+    save_checkpoint(str(tmp_path), {0: fr})
+    record = json.loads((tmp_path / "wf_checkpoint.json").read_text())["0"]
+    assert record["oos_sharpe"] is None and math.isfinite(record["is_sharpe"])
+    assert data["sharpe_decay"] is None
+    assert "nan" not in result.summary().lower()
+
+
+def test_constant_and_missing_returns_are_distinct():
+    from types import SimpleNamespace
+
+    from backtester.walkforward.folds.base import Fold
+    from backtester.walkforward.runner import FoldRunner
+
+    dates = pd.bdate_range("2020-01-01", periods=9)
+    nav = pd.Series([100, 103, 99, 102, 101, 101, float("nan"), 101, 101], index=dates)
+    fold = Fold(0, "rolling", dates[0], dates[4], dates[5], dates[8], dates[4], None, None)
+    fr = FoldRunner(fold, SimpleNamespace(net_asset_value=nav), risk_free_rate=0.02).run()
+    assert fr.fold_status == "failed"
+
+
+def test_constant_grid_candidate_cannot_beat_negative_sharpe():
+    import asyncio
+    from types import SimpleNamespace
+
+    from backtester.walkforward.optimization.grid import GridSearchOptimizer
+
+    def factory(cash, **kwargs):
+        path = [100, 100, 100, 100] if cash else [100, 99, 100, 98]
+        nav = pd.Series(path, index=pd.bdate_range("2020-01-01", periods=4))
+        return SimpleNamespace(
+            portfolio_data=SimpleNamespace(net_asset_value=nav), run=lambda: None
+        )
+
+    opt = GridSearchOptimizer({"cash": [True, False]})
+    res = asyncio.run(opt.optimize(factory, "2020-01-01", "2020-01-06", {}))
+    assert res.best_params == {"cash": False} and res.best_objective < 0
+    assert res.n_failed == 1 and res.n_completed == 1
+    failed = opt.optimize_fn(lambda _: float("nan"))
+    assert failed.all_trials_failed and failed.best_params == {}
+
+
+def test_constant_optuna_candidate_has_no_winner():
+    import asyncio
+    import math
+    from types import SimpleNamespace
+
+    from backtester.walkforward.optimization.optuna_ import OptunaOptimizer
+
+    nav = pd.Series([100] * 4, index=pd.bdate_range("2020-01-01", periods=4))
+    opt = OptunaOptimizer(
+        param_space={"x": {"type": "int", "low": 1, "high": 2}},
+        sampler="random",
+        n_trials=2,
+        seed=3,
+    )
+
+    def factory(**kwargs):
+        return SimpleNamespace(
+            portfolio_data=SimpleNamespace(net_asset_value=nav), run=lambda: None
+        )
+
+    res = asyncio.run(opt.optimize(factory, "2020-01-01", "2020-01-06", {}))
+    assert res.all_trials_failed and res.n_failed == 2 and res.best_params == {}
+    assert math.isnan(res.best_objective)
+    import json
+
+    assert res.to_dict()["best_objective"] is None
+    assert res.summary_dict()["overview"]["best_objective"] is None
+    json.dumps(res.to_dict(), allow_nan=False)
+    json.dumps(res.summary_dict(), allow_nan=False)
+    assert "n/a" in res.summary().lower()
+
+
+def test_constant_resampling_does_not_invent_test_statistics():
+    import math
+
+    import numpy as np
+
+    from backtester.validation.mcpt import MCPTConfig, MCPTRunner
+    from backtester.validation.multiple_testing import romano_wolf_stepdown
+    from backtester.walkforward.statistics.overfit import aggregate_overfit_ratio, sharpe_decay
+
+    sample = np.full(30, 0.01)
+    runner = MCPTRunner(MCPTConfig(seed=5))
+    assert math.isnan(runner._metric_from_returns(sample, 0.02 / 252))
+    panel = pd.DataFrame({"cash": sample, "variable": np.linspace(-0.02, 0.03, 30)})
+    table = romano_wolf_stepdown(panel, n_resamples=100, seed=7, risk_free_rate=0.02)
+    assert math.isnan(table.loc["cash", "statistic"])
+    assert math.isnan(table.loc["cash", "p_adjusted"])
+    assert math.isfinite(table.loc["variable", "p_adjusted"])
+    assert aggregate_overfit_ratio([4, 1, np.nan], [2, np.nan, 3]) == 2
+    assert sharpe_decay([3, np.nan, 1]) == pytest.approx(-1)

@@ -435,7 +435,7 @@ class WalkForwardEngine:
             dsr_reason = "in-sample; DSR not meaningful without independent trials"
         elif self._config.compute_deflated_sharpe and len(oos_returns) >= 3:
             ret_std = float(oos_returns.std(ddof=1))
-            if ret_std > 0.0:
+            if len(oos_returns) >= 4 and ret_std > 0.0 and np.isfinite(composite["sharpe"]):
                 ann = math.sqrt(float(self._periods_per_year))
                 rfr_daily = self._risk_free_rate / float(self._periods_per_year)
                 sr_daily = (float(oos_returns.mean()) - rfr_daily) / ret_std
@@ -523,10 +523,11 @@ class WalkForwardEngine:
         if or_val > 2.5:
             all_warnings.append(f"Aggregate overfit ratio {or_val:.1f} > 2.5 — likely overfit")
 
-        neg_folds = sum(1 for s in oos_sharpes if s < self._config.min_oos_sharpe)
+        finite_oos = [s for s in oos_sharpes if np.isfinite(s)]
+        neg_folds = sum(1 for s in finite_oos if s < self._config.min_oos_sharpe)
         if neg_folds > 0:
             all_warnings.append(
-                f"{neg_folds}/{len(ok_folds)} folds have OOS Sharpe "
+                f"{neg_folds}/{len(finite_oos)} folds have OOS Sharpe "
                 f"below {self._config.min_oos_sharpe}"
             )
 

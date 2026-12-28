@@ -16,6 +16,8 @@ from typing import Any
 
 import pandas as pd
 
+from backtester.research.evaluation import _json_value
+
 
 @dataclass
 class TrialRecord:
@@ -90,7 +92,7 @@ class OptimizationResult:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialise to JSON-safe dictionary."""
-        return {
+        data = {
             "best_params": self.best_params,
             "best_objective": self.best_objective,
             "n_evaluated": self.n_evaluated,
@@ -119,6 +121,7 @@ class OptimizationResult:
                 for t in self.trials
             ],
         }
+        return {key: _json_value(value) for key, value in data.items()}
 
     def summary(self, verbose: bool = True) -> str:
         """

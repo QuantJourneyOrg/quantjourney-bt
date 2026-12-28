@@ -102,7 +102,7 @@ class GridSearchOptimizer:
 
         return OptimizationResult(
             best_params=best_params,
-            best_objective=float(best_score),
+            best_objective=float(best_score) if n_completed else float("nan"),
             n_evaluated=len(trials),
             elapsed_seconds=elapsed,
             all_results=results_df,
@@ -139,6 +139,8 @@ class GridSearchOptimizer:
             trial_t0 = time.time()
             try:
                 score = float(evaluate_fn(params))
+                if not np.isfinite(score):
+                    raise ValueError("Undefined objective")
                 state = "COMPLETE"
             except Exception as e:
                 MissingCredentialsError.reraise_if_required(e)
@@ -201,6 +203,8 @@ class GridSearchOptimizer:
                 score = await self._evaluate_backtest(
                     backtester_factory, params, train_start, train_end, base_config, risk_free_rate
                 )
+                if not np.isfinite(score):
+                    raise ValueError("Undefined objective")
                 state = "COMPLETE"
             except Exception as e:
                 MissingCredentialsError.reraise_if_required(e)
@@ -261,11 +265,11 @@ class GridSearchOptimizer:
         if inspect.isawaitable(run_result):
             await run_result
         nav = bt.portfolio_data.net_asset_value
-        returns = nav.pct_change().dropna()
-        if returns.std() == 0 or len(returns) < 2:
-            return 0.0
+        from backtester.portfolio.calc.risk import sample_sharpe
+
+        returns = nav.pct_change(fill_method=None).iloc[1:]
         periods = max(1, int(getattr(bt.portfolio_data, "periods_per_year", 252)))
         rate = resolve_risk_free_rate(
             risk_free_rate, getattr(bt.portfolio_data, "risk_free_rate", None)
         )
-        return float((returns.mean() - rate / periods) / returns.std() * np.sqrt(periods))
+        return sample_sharpe(returns.to_numpy(dtype=float), rate / periods, periods)

@@ -405,6 +405,8 @@ class OptunaOptimizer:
             trial_t0 = time.time()
             try:
                 value = evaluate_fn(params)
+                if not np.isfinite(value).all():
+                    raise ValueError("Undefined objective")
             except optuna.TrialPruned:
                 raise
             except Exception as e:
@@ -525,13 +527,13 @@ class OptunaOptimizer:
         if is_multi:
             best_trials_pareto = study.best_trials
             best_params = best_trials_pareto[0].params if best_trials_pareto else {}
-            best_value = best_trials_pareto[0].values[0] if best_trials_pareto else 0.0
+            best_value = best_trials_pareto[0].values[0] if best_trials_pareto else float("nan")
             pareto_front = [
                 {"params": t.params, "values": list(t.values)} for t in best_trials_pareto
             ]
         else:
             best_params = study.best_params if completed else {}
-            best_value = study.best_value if completed else 0.0
+            best_value = study.best_value if completed else float("nan")
             pareto_front = []
 
         # ── Parameter importance ──
@@ -644,14 +646,14 @@ class OptunaOptimizer:
                 # Runs in the asyncio.to_thread worker — no active loop here.
                 asyncio.run(run_result)
             nav = bt.portfolio_data.net_asset_value
-            returns = nav.pct_change().dropna()
-            if returns.std() == 0 or len(returns) < 2:
-                return 0.0
+            from backtester.portfolio.calc.risk import sample_sharpe
+
+            returns = nav.pct_change(fill_method=None).iloc[1:]
             periods = max(1, int(getattr(bt.portfolio_data, "periods_per_year", 252)))
             rate = resolve_risk_free_rate(
                 risk_free_rate, getattr(bt.portfolio_data, "risk_free_rate", None)
             )
-            return float((returns.mean() - rate / periods) / returns.std() * np.sqrt(periods))
+            return sample_sharpe(returns.to_numpy(dtype=float), rate / periods, periods)
 
         return await asyncio.to_thread(
             self.optimize_fn,

@@ -154,12 +154,10 @@ def load_crisis_periods(
 
 def _annualize_sharpe(returns: pd.Series, risk_free_rate: float | None = None) -> float:
     """Annualized Sharpe from daily returns with an annual arithmetic hurdle."""
-    if len(returns) < 2 or returns.std() == 0:
-        return 0.0
-    return float(
-        (returns.mean() - resolve_risk_free_rate(risk_free_rate) / 252)
-        / returns.std()
-        * np.sqrt(252)
+    from backtester.portfolio.calc.risk import sample_sharpe
+
+    return sample_sharpe(
+        returns.to_numpy(dtype=float), resolve_risk_free_rate(risk_free_rate) / 252, 252
     )
 
 

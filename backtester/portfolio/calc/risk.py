@@ -32,12 +32,23 @@ def sharpe_ratio(
     annualize: bool = True,
 ) -> pd.Series:
     rf_daily = resolve_risk_free_rate(risk_free_rate) / float(days_per_year)
-    excess = returns - rf_daily
-    sd = excess.std()
-    ratio = excess.mean() / sd.where(sd > 0)
+    # Repeated nonzero values can have a tiny sample deviation after rounding.
+    sd = returns.std()
+    valid = (returns.max() > returns.min()) & (sd > 0) & np.isfinite(sd)
+    ratio = (returns.mean() - rf_daily) / sd.where(valid)
     if annualize:
         ratio = ratio * np.sqrt(days_per_year)
     return ratio
+
+
+def sample_sharpe(returns: np.ndarray, rate_per_period: float, periods: int = 1) -> float:
+    """Sharpe for one complete sample. Preserve a genuine zero excess return."""
+    if len(returns) < 2 or not np.isfinite(returns).all() or np.ptp(returns) == 0:
+        return float("nan")
+    sd = returns.std(ddof=1)
+    if not np.isfinite(sd) or sd <= 0:
+        return float("nan")
+    return float((returns.mean() - rate_per_period) / sd * np.sqrt(periods))
 
 
 def historical_es(returns: np.ndarray, confidence: float = 0.95) -> float:

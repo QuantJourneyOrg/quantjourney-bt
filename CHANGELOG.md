@@ -1,5 +1,14 @@
 # QuantJourney Backtester Changelog
 
+## 0.17.2 - 2026-12-28
+
+Development candidate. The current PyPI release is 0.16.0.
+
+- Treat Sharpe as undefined when returns are constant. Keep valid flat periods in the account history and flag incomplete walk-forward windows.
+- Exclude undefined scores from grid search and Optuna. If no trial has a valid score, report no winner.
+- Omit undefined Sharpe estimates from bootstrap intervals, Monte Carlo summaries and statistical tests. Keep the simulated account paths.
+- Store undefined scores as null in walk-forward checkpoints and optimization exports. Show unavailable scores as n/a in text summaries.
+
 ## 0.17.1 - 2026-12-28
 
 Development candidate. The current PyPI release is 0.16.0.

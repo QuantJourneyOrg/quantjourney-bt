@@ -29,6 +29,8 @@ def overfit_ratio(is_sharpe: float, oos_sharpe: float) -> float:
     aggregate OOS Sharpe for exactly this reason — pass it as
     ``composite_sharpe`` in the metrics dict.
     """
+    if not np.isfinite(is_sharpe) or not np.isfinite(oos_sharpe):
+        return float("nan")
     if oos_sharpe <= 0:
         return float("inf") if is_sharpe > 0 else 0.0
     return is_sharpe / oos_sharpe
@@ -60,10 +62,14 @@ def sharpe_decay(oos_sharpes: Sequence[float]) -> float:
     """
     n = len(oos_sharpes)
     if n < 2:
-        return 0.0
+        return 0.0 if n == 0 or np.isfinite(oos_sharpes[0]) else float("nan")
 
     x = np.arange(n, dtype=float)
     y = np.array(oos_sharpes, dtype=float)
+    valid = np.isfinite(y)
+    if valid.sum() < 2:
+        return float("nan")
+    x, y = x[valid], y[valid]
 
     # Simple linear regression slope
     x_mean = x.mean()
@@ -79,9 +85,11 @@ def aggregate_overfit_ratio(
     oos_sharpes: Sequence[float],
 ) -> float:
     """Mean IS Sharpe / mean OOS Sharpe across folds."""
-    mean_is = np.mean(is_sharpes)
-    mean_oos = np.mean(oos_sharpes)
-    return overfit_ratio(float(mean_is), float(mean_oos))
+    train, test = np.asarray(is_sharpes), np.asarray(oos_sharpes)
+    paired = np.isfinite(train) & np.isfinite(test)
+    if not paired.any():
+        return float("nan")
+    return overfit_ratio(float(train[paired].mean()), float(test[paired].mean()))
 
 
 def aggregate_efficiency(

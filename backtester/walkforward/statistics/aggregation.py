@@ -63,7 +63,7 @@ def compute_composite_metrics(
     Returns dict with keys: sharpe, cagr, max_dd, volatility.
     """
     if oos_returns.empty:
-        return {"sharpe": 0.0, "cagr": 0.0, "max_dd": 0.0, "volatility": 0.0}
+        return {"sharpe": float("nan"), "cagr": 0.0, "max_dd": 0.0, "volatility": 0.0}
 
     n_days = len(oos_returns)
     years = n_days / trading_days
@@ -76,8 +76,13 @@ def compute_composite_metrics(
     vol = oos_returns.std() * np.sqrt(trading_days)
 
     # Sharpe
-    excess = oos_returns.mean() - resolve_risk_free_rate(risk_free_rate) / trading_days
-    sharpe = (excess / oos_returns.std() * np.sqrt(trading_days)) if oos_returns.std() > 0 else 0.0
+    from backtester.portfolio.calc.risk import sample_sharpe
+
+    sharpe = sample_sharpe(
+        oos_returns.to_numpy(dtype=float),
+        resolve_risk_free_rate(risk_free_rate) / trading_days,
+        trading_days,
+    )
 
     # Max drawdown
     nav = (1.0 + oos_returns).cumprod()
@@ -140,25 +145,26 @@ def bootstrap_sharpe_ci(
 
     Returns:
         (sharpe_5pct, sharpe_95pct), or None when the series is too short
-        (< 20 observations) or has zero variance.
+        (< 20 observations) or no draw has a defined Sharpe. Omit constant draws.
     """
     r = returns.to_numpy(dtype=float)
     t = r.size
-    if t < 20 or not np.isfinite(r).all() or float(np.std(r, ddof=1)) == 0.0:
+    if t < 20 or not np.isfinite(r).all() or np.ptp(r) == 0.0:
         return None
 
     rng = np.random.default_rng(seed)
     expected_block = max(1, int(round(math.sqrt(t))))
     rfr_daily = resolve_risk_free_rate(risk_free_rate) / trading_days
-    ann = math.sqrt(trading_days)
+    from backtester.portfolio.calc.risk import sample_sharpe
 
     sharpes = np.empty(n_resamples, dtype=float)
     for i in range(n_resamples):
         sample = r[stationary_bootstrap_indices(t, rng, expected_block)]
-        sd = sample.std(ddof=1)
-        sharpes[i] = ((sample.mean() - rfr_daily) / sd * ann) if sd > 0 else 0.0
-
-    lo, hi = np.percentile(sharpes, [5.0, 95.0])
+        sharpes[i] = sample_sharpe(sample, rfr_daily, trading_days)
+    valid = sharpes[np.isfinite(sharpes)]
+    if not valid.size:
+        return None
+    lo, hi = np.percentile(valid, [5.0, 95.0])
     return float(lo), float(hi)
 
 

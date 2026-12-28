@@ -135,7 +135,7 @@ def romano_wolf_stepdown(
         sd = excess.std(axis=0, ddof=1)
         with np.errstate(divide="ignore", invalid="ignore"):
             out = np.asarray(excess.mean(axis=0) / sd, dtype=float)
-        out[sd == 0.0] = np.nan
+        out[(sd == 0.0) | (np.ptp(sample, axis=0) == 0)] = np.nan
         return out
 
     observed = _stat(X)
@@ -158,7 +158,10 @@ def romano_wolf_stepdown(
     # Naive (single-test) bootstrap p per candidate.
     with np.errstate(invalid="ignore"):
         exceed = centered >= observed[None, :]
-    p_naive = (1.0 + exceed.sum(axis=0, dtype=float)) / (n_resamples + 1.0)
+    valid = np.isfinite(centered)
+    counts = valid.sum(axis=0)
+    p_naive = (1.0 + (exceed & valid).sum(axis=0, dtype=float)) / (counts + 1.0)
+    p_naive[counts == 0] = np.nan
     p_naive[degenerate] = np.nan
 
     # Stepdown over the active (non-degenerate) set, best first.
@@ -167,8 +170,12 @@ def romano_wolf_stepdown(
     remaining = list(active)
     prev = 0.0
     for i in active:
-        max_null = np.nanmax(centered[:, remaining], axis=1)
-        p_i = (1.0 + float((max_null >= observed[i]).sum())) / (n_resamples + 1.0)
+        # Each maximum needs the same joint draw for all remaining hypotheses.
+        usable = valid[:, remaining].all(axis=1)
+        if not usable.any():
+            break
+        max_null = centered[usable][:, remaining].max(axis=1)
+        p_i = (1.0 + float((max_null >= observed[i]).sum())) / (len(max_null) + 1.0)
         prev = max(prev, p_i)  # enforce monotonicity down the ranking
         p_adjusted[i] = prev
         remaining.remove(i)
