@@ -2,7 +2,7 @@
 
 ## 0.17.2 - 2026-12-28
 
-Development candidate. The current PyPI release is 0.16.0.
+This release includes the execution and validation changes from 0.17.0 and 0.17.1.
 
 - Treat Sharpe as undefined when returns are constant. Keep valid flat periods in the account history and flag incomplete walk-forward windows.
 - Exclude undefined scores from grid search and Optuna. If no trial has a valid score, report no winner.
@@ -11,7 +11,7 @@ Development candidate. The current PyPI release is 0.16.0.
 
 ## 0.17.1 - 2026-12-28
 
-Development candidate. The current PyPI release is 0.16.0.
+Source update included in 0.17.2.
 
 - Match orders by event, order type and submission sequence. A cancellation cannot give an instrument priority on a later date.
 - Add `compute_half_weight_change()`. Keep `compute_turnover()` as a deprecated alias. Use `compute_advanced_turnover()` for trading.
@@ -21,7 +21,7 @@ Development candidate. The current PyPI release is 0.16.0.
 
 ## 0.17.0 - 2026-12-28
 
-Development candidate. The current PyPI release is 0.16.0.
+Source update included in 0.17.2.
 
 ### Execution and portfolio controls
 - Use the available mark at each event. Reject future feature requests. Apply the cash and risk checks to each fill before booking it.
