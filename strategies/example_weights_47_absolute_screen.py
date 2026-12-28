@@ -23,6 +23,8 @@ class AbsoluteScreen(FundamentalBacktester):
     symbols = "AAPL ACN ADBE ADI ADP ADSK AKAM AMAT AMD ANET APH GOOGL".split()
     required_fields = ("operating_margin", "debt_to_assets", "earnings_yield")
     score_method = "threshold"
+    validation_parameter = "margin_floor_pct"
+    margin_floor_pct = 15
     tail = None
     reserve = 0.05
     schedule = "BQS"
@@ -37,7 +39,7 @@ class AbsoluteScreen(FundamentalBacktester):
         panel = self.fundamentals_at(decisions)
         valid = eligible(panel, self.required_fields)
         selected = (
-            (panel["operating_margin"] > 0.15)
+            (panel["operating_margin"] > self.margin_floor_pct / 100)
             & (panel["debt_to_assets"] < 0.40)
             & (panel["earnings_yield"] > 0.05)
         )

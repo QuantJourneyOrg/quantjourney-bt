@@ -58,12 +58,18 @@ class PreTradeRisk:
         reserve_pending_orders: bool = False,
         tolerance: float = 1e-9,
     ) -> None:
-        if max_margin_utilization is not None and max_margin_utilization < 0:
-            raise ValueError("max_margin_utilization must be non-negative")
-        if max_gross_leverage is not None and max_gross_leverage < 0:
-            raise ValueError("max_gross_leverage must be non-negative")
+        for name, value in (
+            ("max_margin_utilization", max_margin_utilization),
+            ("max_gross_leverage", max_gross_leverage),
+            ("tolerance", tolerance),
+        ):
+            if value is not None and (
+                isinstance(value, bool) or not np.isfinite(value) or value < 0
+            ):
+                raise ValueError(f"{name} must be finite and non-negative")
         self.max_margin_utilization = max_margin_utilization
         self.max_gross_leverage = max_gross_leverage
+        self.max_position_size: float | None = None
         self.allow_short = bool(allow_short)
         self.reserve_pending_orders = bool(reserve_pending_orders)
         self.tolerance = float(tolerance)
@@ -74,6 +80,7 @@ class PreTradeRisk:
         return (
             self.max_margin_utilization is None
             and self.max_gross_leverage is None
+            and self.max_position_size is None
             and self.allow_short
         )
 
@@ -86,21 +93,51 @@ class PreTradeRisk:
         pending_orders: Sequence[Order] = (),
     ) -> PreTradeDecision:
         """Evaluate one order against projected positions and collateral."""
-        quantity = float(order.quantity)
+        quantity = float(order.remaining_qty)
         if not np.isfinite(quantity) or quantity <= 0.0:
             return self._reject("order quantity must be finite and positive")
 
         positions = {
             str(instrument): float(value) for instrument, value in portfolio.positions.items()
         }
-        if self.reserve_pending_orders:
-            for pending in pending_orders:
-                if pending.is_active:
-                    self._apply_order_delta(positions, pending)
-
-        current_positions = dict(positions)
+        if not all(np.isfinite(v) for v in positions.values()):
+            return self._reject("nonfinite position")
+        held = positions.get(order.instrument, 0.0)
+        delta = quantity if order.side == OrderSide.BUY else -quantity
+        reducing = held * delta < 0 and quantity <= abs(held)
+        if not reducing and (
+            not np.isfinite(portfolio.nav) or portfolio.nav <= 0 or not np.isfinite(portfolio.cash)
+        ):
+            return self._reject("invalid portfolio equity or cash")
         self._apply_order_delta(positions, order)
-
+        if self.reserve_pending_orders:
+            # Unfilled sales never supply collateral. Exclusive legs reserve their worst exposure.
+            groups: dict[tuple[str, str], list[Order]] = {}
+            for pending in pending_orders:
+                if not pending.is_active or pending.order_id == order.order_id:
+                    continue
+                if pending.oco_pair_id and pending.oco_pair_id == order.oco_pair_id:
+                    continue
+                groups.setdefault(
+                    (pending.instrument, pending.oco_pair_id or pending.order_id), []
+                ).append(pending)
+            # Include the candidate even if no pending order ever executes.
+            bounds: dict[str, tuple[float, float]] = {}
+            for (symbol, _), legs in groups.items():
+                current = positions.get(symbol, 0.0)
+                lower, upper = bounds.get(symbol, (current, current))
+                changes = [0.0]
+                for leg in legs:
+                    if not np.isfinite(leg.remaining_qty) or leg.remaining_qty <= 0:
+                        return self._reject("invalid pending quantity")
+                    changes.append(
+                        leg.remaining_qty if leg.side == OrderSide.BUY else -leg.remaining_qty
+                    )
+                bounds[symbol] = lower + min(changes), upper + max(changes)
+            for symbol, extremes in bounds.items():
+                positions[symbol] = max(extremes, key=abs)
+        if not self.allow_short and held + delta < -self.tolerance and not reducing:
+            return self._reject(f"short positions are disabled for {order.instrument}")
         projected_quantity = positions.get(order.instrument, 0.0)
         if not self.allow_short and projected_quantity < -self.tolerance:
             return self._decision(
@@ -111,12 +148,6 @@ class PreTradeRisk:
                 contract_spec_resolver=contract_spec_resolver,
             )
 
-        current_margin, _ = self._projected_requirements(
-            current_positions,
-            portfolio.prices,
-            portfolio.nav,
-            contract_spec_resolver,
-        )
         projected_margin, projected_gross = self._projected_requirements(
             positions,
             portfolio.prices,
@@ -127,7 +158,19 @@ class PreTradeRisk:
 
         # Risk-reducing orders remain executable even when the book is already
         # outside an opening limit. This is required for closes and deleveraging.
-        risk_reducing = projected_margin <= current_margin + self.tolerance
+        risk_reducing = reducing
+        if not reducing and not (np.isfinite(projected_margin) and np.isfinite(projected_gross)):
+            return self._reject("invalid mark or collateral requirement")
+        if not reducing and self.max_position_size is not None:
+            mark = portfolio.prices.get(order.instrument)
+            if (
+                mark is None
+                or contract_spec_resolver(order.instrument).notional(
+                    projected_quantity, float(mark)
+                )
+                > portfolio.nav * self.max_position_size + self.tolerance
+            ):
+                return self._reject("projected exposure exceeds position limit")
         if not risk_reducing and self.max_margin_utilization is not None:
             allowed_margin = max(float(portfolio.nav), 0.0) * float(self.max_margin_utilization)
             if projected_margin > allowed_margin + self.tolerance:
@@ -190,10 +233,6 @@ class PreTradeRisk:
         working_positions: dict[str, float] = {
             str(instrument): float(value) for instrument, value in portfolio.positions.items()
         }
-        if self.reserve_pending_orders and allow_cross_instrument_netting:
-            for pending in pending_orders:
-                if pending.is_active:
-                    self._apply_order_delta(working_positions, pending)
         conservative_positions = dict(working_positions)
 
         for order in orders:
@@ -216,7 +255,7 @@ class PreTradeRisk:
                 order,
                 portfolio=working_snapshot,
                 contract_spec_resolver=contract_spec_resolver,
-                pending_orders=(),
+                pending_orders=pending_orders,
             )
             decisions.append(decision)
             if decision.approved:
@@ -256,7 +295,7 @@ class PreTradeRisk:
         margin = 0.0
         gross_notional = 0.0
         for instrument, quantity in positions.items():
-            if abs(quantity) <= self.tolerance:
+            if quantity == 0:
                 continue
             price = prices.get(instrument)
             if price is None or not np.isfinite(float(price)):
@@ -268,8 +307,17 @@ class PreTradeRisk:
                 spec.asset_class == AssetClass.FUTURE and not spec.inverse
             ):
                 return float("inf"), float("inf")
-            margin += float(spec.margin_required(quantity, numeric_price))
-            gross_notional += float(spec.notional(quantity, numeric_price))
+            required = float(spec.margin_required(quantity, numeric_price))
+            exposure = float(spec.notional(quantity, numeric_price))
+            if (
+                not np.isfinite(required)
+                or required < 0
+                or not np.isfinite(exposure)
+                or exposure < 0
+            ):
+                return float("inf"), float("inf")
+            margin += required
+            gross_notional += exposure
         gross_leverage = (
             gross_notional / abs(float(nav))
             if abs(float(nav)) > self.tolerance

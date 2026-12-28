@@ -596,6 +596,8 @@ class RebalanceEngine:
         target_weights: pd.DataFrame,
         asset_returns: pd.DataFrame,
         benchmark_returns: pd.Series | None = None,
+        *,
+        drift_thresholds: pd.Series | None = None,
     ) -> tuple[pd.DataFrame, pd.Series]:
         """
         Simulate weight drift and rebalancing.
@@ -656,6 +658,19 @@ class RebalanceEngine:
                     stacklevel=2,
                 )
 
+        # A refit changes the band for the next execution session only.
+        if drift_thresholds is not None:
+            if (
+                self.policy.drift_threshold is None
+                or self.policy.partial_rebalance
+                or not drift_thresholds.index.is_unique
+                or not drift_thresholds.index.equals(target_weights.index)
+                or not pd.api.types.is_numeric_dtype(drift_thresholds)
+                or pd.api.types.is_bool_dtype(drift_thresholds)
+                or not np.isfinite(drift_thresholds.to_numpy(dtype=float, na_value=np.nan)).all()
+                or (drift_thresholds < 0).any()
+            ):
+                raise ValueError("Expected a complete dated drift schedule for full rebalances")
         # Fast-path for simple calendar-only policies
         if self._is_simple_policy() and not self.cash_yield_annual:
             return self._run_vectorized(target_weights, asset_returns)
@@ -787,7 +802,12 @@ class RebalanceEngine:
                 tw = target_w[i]
                 drift = self._per_asset_drift(current_w, tw, self.policy.drift_type)
                 max_drift = drift.max()
-                if max_drift > self.policy.drift_threshold:
+                band = (
+                    self.policy.drift_threshold
+                    if drift_thresholds is None
+                    else drift_thresholds.iloc[i]
+                )
+                if max_drift > band:
                     should_rebal = True
                     trigger = "drift"
 

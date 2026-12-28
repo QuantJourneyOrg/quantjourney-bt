@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
+from decimal import Decimal
 from enum import Enum
 
 # ── Enums ──────────────────────────────────────────────────────────────
@@ -86,6 +87,8 @@ class Fill:
     theoretical_price: float | None = None
     remaining_qty: float = 0.0
     order_status: OrderStatus = OrderStatus.FILLED
+    pre_trade_nav: Decimal | None = None
+    traded_notional: Decimal | None = None
 
 
 # ── Bracket Spec ───────────────────────────────────────────────────────

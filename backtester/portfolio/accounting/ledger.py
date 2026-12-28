@@ -224,8 +224,15 @@ class PortfolioLedger:
             float(fill.quantity) if fill.side == OrderSide.BUY else -float(fill.quantity)
         )
         new_position = previous_position + signed_quantity
-        self.positions[fill.instrument] = new_position
-        self.average_entry_price[fill.instrument] = self.updated_average_entry_price(
+        if (
+            not self.is_valid_price(fill.fill_price, fill.instrument)
+            or not np.isfinite(fill.quantity)
+            or fill.quantity <= 0
+            or not np.isfinite(fill.commission)
+            or fill.commission < 0
+        ):
+            raise ValueError("Invalid fill price, quantity or commission")
+        average = self.updated_average_entry_price(
             previous_position=previous_position,
             previous_avg_price=self.average_entry_price.get(fill.instrument),
             signed_fill_qty=signed_quantity,
@@ -240,10 +247,16 @@ class PortfolioLedger:
         )
         spec = self._contract_spec(fill.instrument)
         signed_cost = -notional if spec.inverse else cash_value
-        if fill.side == OrderSide.BUY:
-            self.cash -= signed_cost + float(fill.commission)
-        else:
-            self.cash += signed_cost - float(fill.commission)
+        cash = (
+            self.cash
+            + (-signed_cost if fill.side == OrderSide.BUY else signed_cost)
+            - fill.commission
+        )
+        if not all(np.isfinite(v) for v in (cash, new_position, notional, cash_value)):
+            raise ValueError("Nonfinite ledger projection")
+        self.positions[fill.instrument] = new_position
+        self.average_entry_price[fill.instrument] = average
+        self.cash = cash
 
         return FillAccounting(
             trade_notional=float(notional),

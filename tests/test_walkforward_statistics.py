@@ -89,7 +89,7 @@ def test_effective_trial_count_reduces_dsr_deflation() -> None:
 @pytest.mark.parametrize(
     ("method", "label"),
     [
-        ("pooled_walk_forward_dsr_style", "Pooled WF DSR-style"),
+        ("pooled_walk_forward_dsr_style", "Pooled OOS vs IS hurdle"),
         ("probabilistic_sharpe_n1", "Probabilistic Sharpe N=1"),
     ],
 )

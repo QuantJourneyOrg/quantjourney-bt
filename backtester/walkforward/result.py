@@ -197,7 +197,12 @@ class WalkForwardResult:
             "overfit_ratio": self.overfit_ratio,
             "efficiency": self.efficiency,
             "sharpe_decay": self.sharpe_decay,
-            "deflated_sharpe": self.deflated_sharpe,
+            "deflated_sharpe": None
+            if self.deflated_sharpe_method == "pooled_walk_forward_dsr_style"
+            else self.deflated_sharpe,
+            "pooled_oos_vs_is_probability": self.deflated_sharpe
+            if self.deflated_sharpe_method == "pooled_walk_forward_dsr_style"
+            else None,
             "deflated_sharpe_reason": self.deflated_sharpe_reason,
             "deflated_sharpe_method": self.deflated_sharpe_method,
             "dsr_raw_completed_trials": self.dsr_raw_completed_trials,
@@ -205,10 +210,8 @@ class WalkForwardResult:
             "walk_forward_top_k_rank_failure_rate": (self.walk_forward_top_k_rank_failure_rate),
             "rank_stability_available": self.rank_stability_available,
             "rank_stability_reason": self.rank_stability_reason,
-            # Deprecated compatibility keys for 0.12.x.
-            "pbo": self.pbo,
-            "pbo_available": self.pbo_available,
-            "pbo_reason": self.pbo_reason,
+            "schema_version": "0.17.0",
+            "rolling_rank_failure_rate": self.walk_forward_top_k_rank_failure_rate,
             "fingerprint": self.fingerprint,
             "mode": self.mode,
             "warnings": self.warnings,
@@ -322,7 +325,7 @@ class WalkForwardResult:
 
         if self.deflated_sharpe is not None:
             if self.deflated_sharpe_method == "pooled_walk_forward_dsr_style":
-                dsr_label = "Pooled WF DSR-style"
+                dsr_label = "Pooled OOS vs IS hurdle"
             elif self.deflated_sharpe_method == "probabilistic_sharpe_n1":
                 dsr_label = "Probabilistic Sharpe N=1"
             else:

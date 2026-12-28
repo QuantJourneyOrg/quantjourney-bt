@@ -573,3 +573,46 @@ def test_retry_retains_an_unpriced_target_until_its_quote_returns() -> None:
     assert model.portfolio_data.positions["C"].iloc[4] == 0
     assert model.portfolio_data.positions["C"].iloc[5] == 450
     assert model.portfolio_data.positions["B"].iloc[-1] == 450
+
+
+def test_staged_rotation_uses_cash_after_sale():
+    days = pd.bdate_range("2025-01-02", periods=6)
+    prices = pd.DataFrame(1.0, index=days, columns=["A", "B"])
+    targets = pd.DataFrame([[1, 0]] + [[0, 1]] * 5, index=days, columns=prices.columns)
+    account = _run(
+        close=prices, weights=targets, initial_capital=100, funding_policy="staged"
+    ).portfolio_data
+    assert account.cash.min() >= 0
+    assert account.positions["A"].max() == 100
+    assert account.positions.iloc[-1].to_dict() == {"A": 0, "B": 100}
+    assert (account.positions.sum(axis=1) <= 100).all()
+
+
+def test_missing_open_feature_cannot_execute_at_same_session_close(monkeypatch):
+    original = _Data.get_feature
+
+    def missing(self, *args):
+        if args == ("open",):
+            raise KeyError("open")
+        return original(self, *args)
+
+    monkeypatch.setattr(_Data, "get_feature", missing)
+    prices = pd.DataFrame({"A": [1.0, 2.0, 3.0]}, index=pd.bdate_range("2025-01-02", periods=3))
+    model = _run(close=prices, weights=prices * 0 + 0.5, fill_at="open")
+    assert model.fill_engine.fill_history == []
+
+
+def test_validation_turnover_uses_open_equity_before_each_trade():
+    from backtester.research.validation import summary
+
+    prices = pd.DataFrame(
+        {"A": [1.0, 1.0, 2.0, 2.0]}, index=pd.bdate_range("2025-01-02", periods=4)
+    )
+    weights = prices * 0
+    weights.iloc[0] = 0.5
+    model = _run(close=prices, weights=weights, initial_capital=100, fill_at="open")
+    fills = model.fill_engine.fill_history
+    assert [f.pre_trade_nav for f in fills] == [100, 150]
+    assert [f.traded_notional for f in fills] == [50, 100]
+    result = summary(model.portfolio_data.net_asset_value, fills, 0)
+    assert result["turnover"] == pytest.approx((0.5 + 100 / 150) / 2 * 252 / 4)

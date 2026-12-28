@@ -637,7 +637,7 @@ class RoundTripAnalyzer:
 
         total_lots = float(df["Quantity"].abs().sum())
 
-        # Average NAV over the period
+        # Historical average-NAV convention, kept separate from daily pre-trade turnover.
         avg_nav = float(self._nav.mean())
 
         # Number of trading days in the period
@@ -662,6 +662,7 @@ class RoundTripAnalyzer:
             "avg_trade_size": total_volume / len(df) if len(df) > 0 else 0.0,
             "daily_turnover_pct": daily_turnover * 100,
             "annualized_turnover_pct": annual_turnover * 100,
+            "turnover_basis": "half gross / average NAV / elapsed years",
         }
 
     # ── Commission ────────────────────────────────────────────────────
@@ -844,11 +845,30 @@ class RoundTripAnalyzer:
 
         checks: dict[str, Any] = {}
 
+        # Only the conservation checks are actionable. Preserve the legacy count diagnostic.
+        def amounts(items: pd.DataFrame, column: str) -> pd.Series:
+            return items.groupby(column)["quantity"].sum() if len(items) else pd.Series(dtype=float)
+
+        closed = self.round_trips
+        opened = self.open_lots
+        raw = self._raw_trades
+        totals = raw.groupby("Instrument")["Quantity"].sum() if len(raw) else pd.Series(dtype=float)
+        accounted = (2 * amounts(closed, "instrument")).add(
+            amounts(opened, "instrument"), fill_value=0
+        )
+        difference = totals.subtract(accounted, fill_value=0)
+        checks["fifo_quantity_consistent"] = bool(
+            (
+                difference.abs() <= 1e-8 + 1e-10 * totals.reindex(difference.index, fill_value=0)
+            ).all()
+        )
+        paid = raw["TransactionCost"].sum() if "TransactionCost" in raw else 0
+        allocated = closed.entry_cost.sum() + closed.exit_cost.sum() + opened.entry_cost.sum()
+        checks["fifo_fees_consistent"] = bool(np.isclose(paid, allocated, atol=1e-8, rtol=1e-10))
+        checks["count_heuristic_only"] = True
         # Check 1: trade count vs round-trips ratio.
         #
-        # FIFO matching is lot-level.  A single rebalance trade can close many
-        # historical lots, so this diagnostic is intentionally reported as a
-        # strict sanity check rather than a broad "green" pass.
+        # One sale may close many lots. This ratio is descriptive only.
         n_trades = tc["total_trades"]
         n_rt = rt_stats["total_round_trips"]
         expected_trades = n_rt * 2

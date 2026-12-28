@@ -135,10 +135,13 @@ def portfolio(
     analyzer: Any,
     seed: int,
     n_sims: int,
+    execution_study: Record | None = None,
 ) -> tuple[Record, Any, Any]:
     """Reconcile a daily next-open report against its fills and FIFO analyzer."""
     out.mkdir()
     meta = json.loads((folder / "run_metadata.json").read_text())
+    if execution_study is not None:
+        meta["study"] = execution_study
     book, extra = ledger(folder, meta, prices, out)
     costs = extra["costs"]
     initial = costs["initial"]
@@ -191,14 +194,13 @@ def portfolio(
     underwater = zeros.groupby(zeros.eq(0).cumsum()).cumsum()
     qt = r.quantile(0.05)
     reported = json.loads((folder / "summary.json").read_text())
-    # The report template has a separate rate. Verify the actual engine estimator.
-    rf = 0.0
+    rf = float(reported["risk_free_rate"])
     daily = r.iloc[1:]
     if daily.std() > 0:
         require(
             math.isclose(
                 float(reported["compute_sharpe_ratio"]),
-                daily.mean() / daily.std() * math.sqrt(252),
+                (daily.mean() - rf / 252) / daily.std() * math.sqrt(252),
                 abs_tol=1e-8,
             ),
             "Sharpe convention changed",
@@ -210,8 +212,15 @@ def portfolio(
     native = rows(folder / "metrics.csv")
     metrics = {x["metric"]: x["value"] for x in native}
     metrics["Total traded notional"] = fmt(costs["notional"], ",.2f")
-    if "Annualized turnover" in metrics:
-        metrics["Annualized turnover from weight changes"] = metrics.pop("Annualized turnover")
+    from backtester.portfolio.calc.risk import historical_es
+
+    turnover = reported["compute_advanced_turnover"]
+    require(turnover.get("source") == "fills", "Missing execution turnover")
+    require(
+        math.isclose(float(costs["notional"]), turnover["total_traded_notional"], rel_tol=1e-10),
+        "Trade notional mismatch",
+    )
+    metrics["Annualized turnover from fills"] = metrics.pop("Annualized turnover")
     risk = {
         "Initial capital (USD)": fmt(initial, ",.2f"),
         "Final NAV (USD)": fmt(costs["final"], ",.2f"),
@@ -225,7 +234,7 @@ def portfolio(
         "Daily skew": fmt(r.skew(), ".3f"),
         "Daily excess kurtosis": fmt(r.kurt(), ".3f"),
         "Historical 5th percentile": fmt(qt),
-        "Mean return in lower 5% tail": fmt(r[r <= qt].mean()),
+        "Mean return in lower 5% tail": fmt(historical_es(daily.to_numpy())),
         "Longest time underwater (sessions)": int(underwater.max()),
         "Current time underwater (sessions)": int(underwater.iloc[-1]),
         "Current drawdown": fmt(dd.iloc[-1]),
@@ -240,13 +249,15 @@ def portfolio(
         "Largest holding": fmt(book.largest_weight.max()),
         "Final cash (USD)": fmt(book.cash.iloc[-1], ",.2f"),
         "Final holdings": int(book.holdings.iloc[-1]),
-        "Quarterly decisions": len(meta["study"]["decisions"]),
+        ("Order submission days" if execution_study is not None else "Quarterly decisions"): len(
+            meta["study"]["decisions"]
+        ),
         "Execution days": meta["study"]["execution"]["execution_day_count"],
         "Rejected orders": meta["study"]["execution"]["rejected_order_count"],
         "Commission (USD)": fmt(costs["commission"], ",.2f"),
         "Slippage in fill prices (USD)": fmt(costs["slippage"], ",.2f"),
         "Total execution cost (USD)": fmt(costs["commission"] + costs["slippage"], ",.2f"),
-        "One-way annual turnover from fills": fmt(trades["annualized_turnover_pct"], ".2f") + "%",
+        "One-way annual turnover from fills": fmt(turnover["annualized_turnover_pct"], ".2f") + "%",
         "Largest fill / prior 20-day volume": fmt(max(fractions, default=None), ".5%"),
         "Fills without volume history": len(participation) - len(fractions),
         "Peak days to exit at 1% of volume": fmt(volume_days, ".5f"),
@@ -285,7 +296,9 @@ def portfolio(
         "Exposure, execution and liquidity": execution,
         "Trade analysis": lot_rows,
     }
-    failed = [k for k in ("trade_rt_consistent", "volume_consistent") if not trades.get(k, True)]
+    failed = [
+        k for k in ("fifo_quantity_consistent", "fifo_fees_consistent") if not trades.get(k, True)
+    ]
     result = dict(
         sections=sections,
         trade_summary=trades,
@@ -310,6 +323,7 @@ def studies(
     block_sensitivity: tuple[int, ...],
     draws: int,
     confidence: float,
+    benchmark_name: str = "Eligible basket",
 ) -> Record:
     """Compare two daily accounts on one calendar and export resampling diagnostics."""
     if (
@@ -324,13 +338,18 @@ def studies(
     diff = a - b
     te = diff.std() * math.sqrt(252)
     relative = {
-        "Total return spread (strategy minus basket)": fmt((1 + a).prod() - (1 + b).prod()),
-        "Mean active return per day": fmt(diff.mean(), ".4%"),
-        "Annualized tracking error": fmt(te),
-        "Annualized information ratio": fmt(diff.mean() * 252 / te if te else None, ".3f"),
-        "Beta to eligible basket": fmt(a.cov(b) / b.var() if b.var() > 0 else None, ".3f"),
-        "Correlation": fmt(a.corr(b), ".3f"),
-        "Sessions above benchmark": fmt((a > b).mean()),
+        f"Total return difference vs {benchmark_name}": fmt(
+            ((1 + a).prod() - (1 + b).prod()) * 100, "+.2f"
+        )
+        + " pp",
+        f"Mean daily excess return vs {benchmark_name}": fmt(diff.mean(), ".4%"),
+        f"Annualized tracking error vs {benchmark_name}": fmt(te),
+        f"Annualized information ratio vs {benchmark_name}": fmt(
+            diff.mean() * 252 / te if te else None, ".3f"
+        ),
+        f"Beta to {benchmark_name}": fmt(a.cov(b) / b.var() if b.var() > 0 else None, ".3f"),
+        f"Correlation with {benchmark_name}": fmt(a.corr(b), ".3f"),
+        f"Sessions with daily return strictly above {benchmark_name}": fmt((a > b).mean()),
     }
     paired = []
     if len(diff) >= 20 and diff.std() > 0:
@@ -382,6 +401,8 @@ def studies(
         scenarios.append(
             dict(
                 equity_shock=shock,
+                scenario="Uniform shock to final invested exposure",
+                as_of=str(exp.index[-1]),
                 strategy=shock * exp.iloc[-1],
                 benchmark=shock * ref_exp.iloc[-1],
             )
@@ -395,6 +416,7 @@ def studies(
     ):
         pd.DataFrame(data).to_csv(out / (name + ".csv"), index=False)
     return dict(
+        benchmark_name=benchmark_name,
         relative=relative,
         paired=paired,
         monte_carlo=mc,
@@ -404,3 +426,75 @@ def studies(
         seed=seed,
         sharpe_draws=n_sims,
     )
+
+
+def reconcile_lots(account: Path, folder: Path, close: dict[str, Decimal], costs: Record) -> Record:
+    """Match whole-share fills by instrument and time, including open inventory."""
+    with (folder / "round_trips.csv").open() as stream:
+        closed = list(csv.DictReader(stream))
+    with (folder / "open_lots.csv").open() as stream:
+        lots = list(csv.DictReader(stream))
+    realized = sum((Decimal(row["pnl_net"]) for row in closed), Decimal(0))
+    unrealized = sum(
+        (
+            Decimal(row["quantity"]) * (close[row["instrument"]] - Decimal(row["entry_price"]))
+            - Decimal(row["entry_cost"])
+            for row in lots
+        ),
+        Decimal(0),
+    )
+    fees = sum(
+        (Decimal(row["entry_cost"]) + Decimal(row.get("exit_cost", "0")) for row in closed + lots),
+        Decimal(0),
+    )
+    from collections import Counter, defaultdict, deque
+
+    matched: Counter[tuple[str, str, str]] = Counter()
+    actual: Counter[tuple[str, str, str]] = Counter()
+
+    def units(value: str) -> int:
+        q = Decimal(value)
+        require(q > 0 and q == int(q), "Expected whole shares")
+        return int(q)
+
+    inventory: dict[str, deque[tuple[str, int]]] = defaultdict(deque)
+    pairs: Counter[tuple[str, str, str, int]] = Counter()
+    for lot in closed + lots:
+        matched[lot["instrument"], lot["entry_time"], "buy"] += units(lot["quantity"])
+        if "exit_time" in lot:
+            matched[lot["instrument"], lot["exit_time"], "sell"] += units(lot["quantity"])
+    with (account / "fills.csv").open() as stream:
+        for fill in csv.DictReader(stream):
+            ticker, stamp = fill["Instrument"], fill["Timestamp"]
+            count = units(fill["Quantity"])
+            if fill["Side"].lower() == "buy":
+                inventory[ticker].append((stamp, count))
+            else:
+                while count:
+                    require(bool(inventory[ticker]), "sale exceeds inventory")
+                    bought, available = inventory[ticker].popleft()
+                    used = min(count, available)
+                    pairs[ticker, bought, stamp, used] += 1
+                    if available > used:
+                        inventory[ticker].appendleft((bought, available - used))
+                    count -= used
+            actual[fill["Instrument"], fill["Timestamp"], fill["Side"].lower()] += units(
+                fill["Quantity"]
+            )
+    expected = Counter(
+        (r["instrument"], r["entry_time"], r["exit_time"], units(r["quantity"])) for r in closed
+    )
+    require(pairs == expected, "FIFO entry and exit mismatch")
+    require(actual == matched, "FIFO quantity mismatch by date, symbol and side")
+
+    delta = Decimal(costs["final"]) - Decimal(costs["initial"]) - realized - unrealized
+    require(abs(delta) < Decimal("0.000001"), "profit mismatch")
+    require(abs(fees - Decimal(costs["commission"])) < Decimal("0.000001"), "fee mismatch")
+    return {
+        "matched_fill_groups": len(actual),
+        "verified_fifo_matches": len(closed),
+        "realized_net": str(realized),
+        "open_net": str(unrealized),
+        "commission": str(fees),
+        "residual": str(delta),
+    }

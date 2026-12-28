@@ -61,6 +61,14 @@ class VolTargetModel(RiskModel):
         *,
         metadata: dict | None = None,
     ) -> pd.DataFrame:
+        if not (
+            np.isfinite(self.target_vol)
+            and self.target_vol > 0
+            and np.isfinite(self.max_leverage)
+            and self.max_leverage > 0
+            and self.lookback >= 2
+        ):
+            raise ValueError("Invalid volatility target, leverage scale or lookback")
         n = len(weights)
         if n == 0:
             return weights
@@ -100,16 +108,20 @@ class VolTargetModel(RiskModel):
 
             if is_rescore.iloc[i]:
                 window = returns.iloc[max(0, i - self.lookback) : i]
-                port_rets = (window * norm_w).sum(axis=1)
+                active = norm_w.abs() > 1e-12
+                port_rets = (window.loc[:, active] * norm_w[active]).sum(
+                    axis=1, min_count=int(active.sum())
+                )
                 realised_vol = port_rets.std() * ann_factor
 
-                if realised_vol > 0.01:
+                if port_rets.notna().all() and realised_vol > 0.01:
                     prev_scale = min(
                         self.target_vol / realised_vol,
                         self.max_leverage,
                     )
                 else:
-                    prev_scale = 1.0
+                    # Insufficient information cannot trigger extra leverage.
+                    prev_scale = min(1.0, self.max_leverage)
 
             out.iloc[i] = row_w * prev_scale
 

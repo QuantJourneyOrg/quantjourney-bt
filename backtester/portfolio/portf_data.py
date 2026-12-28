@@ -99,12 +99,14 @@ class PortfolioData:
     volatility: pd.Series | None = None
     total_pnl: pd.Series | None = None
     total_transaction_costs: pd.Series | None = None
+    implied_trade_values: pd.DataFrame | None = None
+    pre_trade_nav: pd.Series | None = None
     sharpe_ratio: pd.Series | None = None
     drawdown: pd.Series | None = None
     _version: int = field(default=0, repr=False)
     _skip_initial_metrics: bool = field(default=False, repr=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         """
         Post-initialization method to validate the data
         """
@@ -262,7 +264,7 @@ class PortfolioData:
         return idx.tz_convert("UTC") if idx.tz is not None else idx.tz_localize("UTC")
 
     @error_logger("Error calculating aggregate metrics")
-    def _calculate_aggregate_metrics(self):
+    def _calculate_aggregate_metrics(self) -> None:
         """
         Calculate aggregate metrics for the portfolio.
         Uses more stable calculations for returns and drawdowns.
@@ -289,7 +291,9 @@ class PortfolioData:
         # Calculate Sharpe ratio if returns and volatility are available
         metric_returns = self.returns_for_metrics
         if not metric_returns.isna().all() and not self.volatility.isna().all():
-            risk_free_rate = 0.02  # 2% annual — consistent with PortfolioCalculations
+            from backtester.portfolio.config import get_default_config
+
+            risk_free_rate = get_default_config().risk_free_rate_annual or 0.0
             excess_returns = metric_returns - risk_free_rate / periods_per_year
             std_dev = excess_returns.std()
             if std_dev > 0:  # Prevent division by zero

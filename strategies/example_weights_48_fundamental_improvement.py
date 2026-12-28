@@ -23,6 +23,8 @@ class FundamentalImprovement(FundamentalBacktester):
     symbols = "AAPL ACN ADBE ADI ADP ADSK AKAM AMAT AMD ANET APH GOOGL".split()
     required_fields = ("revenue_growth", "earnings_growth", "margin_change")
     score_method = "improvement"
+    validation_parameter = "growth_floor_pct"
+    growth_floor_pct = 0
     tail = None
     reserve = 0.05
     schedule = "BQS"
@@ -37,7 +39,7 @@ class FundamentalImprovement(FundamentalBacktester):
         panel = self.fundamentals_at(decisions)
         valid = eligible(panel, self.required_fields)
         selected = (
-            (panel["revenue_growth"] > 0)
+            (panel["revenue_growth"] > self.growth_floor_pct / 100)
             & (panel["earnings_growth"] > 0)
             & (panel["margin_change"] > 0)
         )

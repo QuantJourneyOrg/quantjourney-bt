@@ -192,6 +192,24 @@ class ReportingMixin:
             no_credit = int((cash.iloc[:-1] <= 0).sum()) if rate else len(cash) - 1
         return {
             "backtester_version": BACKTESTER_VERSION,
+            "schema_version": "0.17.0",
+            "carry_model": "none",
+            "weight_execution": getattr(self, "weight_execution", None),
+            "fill_at": getattr(getattr(self, "fill_engine", None), "fill_at", None),
+            "max_position_size": getattr(self, "_target_cap", None),
+            "volume_participation": getattr(
+                getattr(self, "fill_engine", None), "max_volume_participation", None
+            ),
+            "cash_reserve": self._json_safe(
+                getattr(getattr(self, "portfolio_data", None), "cash_buffer", None)
+            ),
+            "funding_policy": getattr(self, "funding_policy", "conservative"),
+            "price_basis": "undeclared unless specified in the input manifest",
+            "transport": "local"
+            if getattr(self, "_local_data_input", None) is not None
+            else "sample"
+            if getattr(self, "_source", None) == "sample"
+            else "QJ /bt/prepare",
             "package_name": "quantjourney-bt",
             "strategy_name": getattr(self, "strategy_name", None),
             "strategy_type": getattr(self, "strategy_type", None),
@@ -226,7 +244,6 @@ class ReportingMixin:
             "quiet": getattr(self, "_quiet", False),
             "no_reports": getattr(self, "_no_reports", False),
             "python": {
-                "executable": sys.executable,
                 "version": sys.version.split()[0],
                 "implementation": platform.python_implementation(),
                 "platform": platform.platform(),
@@ -236,7 +253,6 @@ class ReportingMixin:
                 "QJ_QUIET": os.environ.get("QJ_QUIET", "0"),
                 "QJ_NO_REPORTS": os.environ.get("QJ_NO_REPORTS", "0"),
                 "QJ_PLOT_DPI": os.environ.get("QJ_PLOT_DPI"),
-                "QJ_OUTPUT_DIR": os.environ.get("QJ_OUTPUT_DIR"),
                 "QJ_REPORTING_FREQUENCY": os.environ.get("QJ_REPORTING_FREQUENCY"),
             },
             "timings_seconds": dict(getattr(self, "_timings", {}) or {}),

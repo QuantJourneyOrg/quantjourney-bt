@@ -33,7 +33,10 @@ import logging
 import math
 import uuid
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from copy import copy
+from dataclasses import replace
+from functools import partial
 
 from backtester.execution.commission import CommissionScheme, ZeroCommission
 from backtester.execution.order_types import (
@@ -104,6 +107,13 @@ class FillEngine:
     ):
         self.slippage = slippage or NoSlippage()
         self.commission = commission or ZeroCommission()
+        if fill_at not in ("open", "close"):
+            raise ValueError("fill_at must be open or close")
+        if max_volume_participation is not None and (
+            isinstance(max_volume_participation, bool) or not 0 <= max_volume_participation <= 1
+        ):
+            raise ValueError("max_volume_participation must be in [0, 1]")
+        self.book_fill: Callable[[Fill], Fill] | None = None
         self.fill_at = fill_at
         self.max_volume_participation = max_volume_participation
         if isinstance(volume_lookback, bool) or not isinstance(volume_lookback, int):
@@ -288,24 +298,84 @@ class FillEngine:
 
     # ── Process Bar ────────────────────────────────────────────────────
 
+    def _phase(self, order: Order, bar: BarData) -> str:
+        if order.order_type == OrderType.MARKET:
+            return self.fill_at
+        # A trigger probe must never activate the real order.
+        opening = replace(bar, high=bar.open, low=bar.open, close=bar.open, volume=math.nan)
+        probe = copy(order)
+        if probe._trail_anchor is None:
+            probe._trail_anchor = bar.open
+        if (
+            self._bar_supports_order(probe, opening)
+            and self._get_theoretical_price(probe, opening) is not None
+        ):
+            return "open"
+        return "range"
+
+    def session_phases(
+        self, bars: dict[str, BarData], instruments: list[str], active: list[Order]
+    ) -> Iterator[tuple[str, Callable[[], list[Fill]]]]:
+        """Freeze eligibility before the first fill. No range event can finance the open."""
+        if all(o.order_type == OrderType.MARKET for o in active):
+            for name in instruments:
+                yield self.fill_at, partial(self.process_bar, name, bars[name])
+            return
+        phases: dict[str, dict[str, set[str]]] = {"open": {}, "range": {}, "close": {}}
+        for order in active:
+            if order.instrument in bars:
+                key = self._phase(order, bars[order.instrument])
+                phases[key].setdefault(order.instrument, set()).add(order.order_id)
+        consumed: dict[str, float] = defaultdict(float)
+        for phase, group in phases.items():
+            for name in instruments:
+                if name not in group:
+                    continue
+
+                def execute(
+                    name: str = name, phase: str = phase, ids: set[str] = group[name]
+                ) -> list[Fill]:
+                    matches = self._match(name, bars[name], ids, phase, consumed[name])
+                    consumed[name] += sum(f.quantity for f in matches)
+                    return matches
+
+                yield phase, execute
+        for name in instruments:
+            self._observe_bar(name, bars[name])
+
     def process_bar(self, instrument: str, bar: BarData) -> list[Fill]:
-        """
-        Process all pending orders for an instrument against one bar.
-        Returns list of fills generated.
-        """
+        """Match a standalone bar and record it exactly once."""
+        fills = self._match(instrument, bar)
+        self._observe_bar(instrument, bar)
+        return fills
+
+    def _match(
+        self,
+        instrument: str,
+        bar: BarData,
+        ids: set[str] | None = None,
+        phase: str | None = None,
+        consumed: float = 0.0,
+    ) -> list[Fill]:
         fills: list[Fill] = []
         previous_bar = self._last_bar_by_instrument.get(instrument)
         orders = self._orders.get(instrument, [])
         if not orders:
-            self._observe_bar(instrument, bar)
             return fills
-
-        remaining_bar_capacity = self._bar_fill_capacity(instrument, bar)
-        slippage_bar = self._slippage_reference_bar(bar, previous_bar)
+        early = phase in {"open", "range"}
+        if phase == "open":
+            bar = replace(bar, high=bar.open, low=bar.open, close=bar.open, volume=math.nan)
+        if early and self.fill_at == "close":
+            remaining_bar_capacity = self._lagged_capacity(instrument, bar)
+        else:
+            remaining_bar_capacity = self._bar_fill_capacity(instrument, bar)
+        if remaining_bar_capacity is not None:
+            remaining_bar_capacity = max(0.0, remaining_bar_capacity - consumed)
+        slippage_bar = self._slippage_reference_bar(bar, previous_bar, early=early)
 
         # Process in priority: stops → limits → markets
         for order in sorted(orders, key=lambda o: _ORDER_PRIORITY.get(o.order_type, 99)):
-            if not order.is_active:
+            if not order.is_active or (ids is not None and order.order_id not in ids):
                 continue
 
             if self._expire_before_bar(order, bar):
@@ -337,10 +407,18 @@ class FillEngine:
                         for child in order._bracket_children:  # type: ignore[attr-defined]
                             self._orders[instrument].append(child)
 
-                # OCO: any fill (partial or full) cancels the sibling leg.
-                if order.oco_pair_id:
-                    self._cancel_oco_pair(order.oco_pair_id, except_id=order.order_id)
                 parent_id = getattr(order, "_bracket_parent_order_id", None)
+                if order.oco_pair_id:
+                    if parent_id and order.is_active:
+                        for sibling in orders:
+                            if (
+                                sibling.oco_pair_id == order.oco_pair_id
+                                and sibling.order_id != order.order_id
+                                and sibling.is_active
+                            ):
+                                sibling.quantity = sibling.filled_qty + order.remaining_qty
+                    else:
+                        self._cancel_oco_pair(order.oco_pair_id, except_id=order.order_id)
                 if parent_id is not None:
                     self.cancel(parent_id)
 
@@ -351,7 +429,6 @@ class FillEngine:
 
         # Clean up filled/cancelled orders
         self._orders[instrument] = [o for o in orders if o.is_active]
-        self._observe_bar(instrument, bar)
         return fills
 
     # ── Fill Logic ─────────────────────────────────────────────────────
@@ -366,12 +443,13 @@ class FillEngine:
         """Attempt to fill a single order against a bar."""
         if not self._bar_supports_order(order, bar):
             return None
-        # Ratchet the trailing anchor first so the stop is live from the
-        # first bar and keeps trailing even when capacity blocks a fill.
-        if order.order_type in (OrderType.STOP_TRAIL, OrderType.STOP_TRAIL_LIMIT):
-            self._update_trail_anchor(order, bar)
-
+        trailing = order.order_type in (OrderType.STOP_TRAIL, OrderType.STOP_TRAIL_LIMIT)
+        if trailing and order._trail_anchor is None:
+            order._trail_anchor = bar.open
         theoretical_price = self._get_theoretical_price(order, bar)
+        if trailing and not order._limit_activated:
+            # Intrabar extrema cannot reset a stop retroactively at the open.
+            self._update_trail_anchor(order, bar)
         if theoretical_price is None or not self._valid_price(order.instrument, theoretical_price):
             return None
 
@@ -379,8 +457,7 @@ class FillEngine:
         if fill_qty <= 0:
             return None
 
-        # Apply slippage. Limit-like orders are clamped back to price-or-better
-        # after slippage so a simulated fill can never violate the limit.
+        # Reject a modeled execution outside the limit. Do not waive friction.
         slipped_price = self.slippage.compute(
             price=theoretical_price,
             quantity=fill_qty,
@@ -390,6 +467,8 @@ class FillEngine:
         if not self._valid_price(order.instrument, slipped_price):
             return None
         fill_price = self._apply_limit_price_constraint(order, slipped_price, theoretical_price)
+        if fill_price != slipped_price:
+            return None
         if not self._valid_price(order.instrument, fill_price):
             return None
 
@@ -408,35 +487,36 @@ class FillEngine:
                 order.status = OrderStatus.REJECTED
                 order.rejection_reason = str(rejection_reason)
                 return None
-        commission_cost = self._compute_incremental_commission(
-            order, fill_price, fill_qty, notional, commit=True
-        )
-
-        slippage_per_share = abs(fill_price - theoretical_price)
-
-        previous_filled_qty = order.filled_qty
-        order.filled_qty += fill_qty
-        if order.avg_fill_price is None or previous_filled_qty <= 0:
-            order.avg_fill_price = fill_price
-        else:
-            order.avg_fill_price = (
-                (order.avg_fill_price * previous_filled_qty) + (fill_price * fill_qty)
-            ) / order.filled_qty
-        order.status = OrderStatus.FILLED if order.remaining_qty <= 1e-12 else OrderStatus.PARTIAL
-
-        return Fill(
+        remaining = max(order.remaining_qty - fill_qty, 0.0)
+        fill = Fill(
             order_id=order.order_id,
             instrument=order.instrument,
             side=order.side,
             quantity=fill_qty,
             fill_price=fill_price,
-            slippage=slippage_per_share,
+            slippage=abs(fill_price - theoretical_price),
             commission=commission_cost,
             timestamp=bar.timestamp,
             theoretical_price=theoretical_price,
-            remaining_qty=max(order.remaining_qty, 0.0),
-            order_status=order.status,
+            remaining_qty=remaining,
+            order_status=OrderStatus.FILLED if remaining <= 1e-12 else OrderStatus.PARTIAL,
         )
+        # Publish order, fee and volume changes only after the ledger accepts the fill.
+        if self.book_fill is not None:
+            fill = self.book_fill(fill)
+        state = self._commission_state_by_order.setdefault(
+            order.order_id, {"quantity": 0.0, "notional": 0.0, "charged": 0.0}
+        )
+        state["quantity"] += fill_qty
+        state["notional"] += abs(notional)
+        state["charged"] += commission_cost
+        old = order.filled_qty
+        order.filled_qty += fill_qty
+        order.avg_fill_price = (
+            (order.avg_fill_price or 0.0) * old + fill_price * fill_qty
+        ) / order.filled_qty
+        order.status = fill.order_status
+        return fill
 
     def _valid_price(self, instrument: str, value: object) -> bool:
         try:
@@ -577,6 +657,8 @@ class FillEngine:
             quantity=cumulative_qty,
             notional=cumulative_notional,
         )
+        if not math.isfinite(cumulative_due) or cumulative_due < 0:
+            raise ValueError("Invalid commission")
         incremental = max(0.0, float(cumulative_due) - state["charged"])
         if commit:
             self._commission_state_by_order[order.order_id] = {
@@ -678,6 +760,12 @@ class FillEngine:
         if limit_price is None:
             return None
         reference = bar.open if reference_price is None else reference_price
+        # A low/high before an intrabar stop activation cannot prove a subsequent retrace.
+        if reference != bar.open and (
+            (order.side == OrderSide.BUY and limit_price < reference)
+            or (order.side == OrderSide.SELL and limit_price > reference)
+        ):
+            return None
         if order.side == OrderSide.BUY and bar.low <= limit_price:
             return min(limit_price, reference)
         if order.side == OrderSide.SELL and bar.high >= limit_price:
@@ -748,19 +836,8 @@ class FillEngine:
         if self.max_volume_participation <= 0:
             return 0.0
         if self.fill_at == "open":
-            observations = self._volume_history.get(instrument)
-            if not observations:
-                logger.warning(
-                    "No lagged volume for %s at %s with open participation cap; "
-                    "treating capacity as 0 (no fills this bar)",
-                    instrument,
-                    bar.timestamp,
-                )
-                return 0.0
-            volume = sum(observations) / len(observations)
-            volume *= self.expected_open_volume_fraction
-        else:
-            volume = float(bar.volume)
+            return self._lagged_capacity(instrument, bar)
+        volume = float(bar.volume)
         if not math.isfinite(volume):
             # Unknown liquidity: refuse to fill rather than fill uncapped
             # (NaN would otherwise bypass min() and poison later capacity).
@@ -773,13 +850,33 @@ class FillEngine:
             return 0.0
         return max(volume, 0.0) * float(self.max_volume_participation)
 
+    def _lagged_capacity(self, instrument: str, bar: BarData) -> float | None:
+        if self.max_volume_participation is None:
+            return None
+        observations = self._volume_history.get(instrument)
+        if not observations:
+            logger.warning(
+                "No lagged volume for %s at %s with open participation cap; "
+                "treating capacity as 0 (no fills this bar)",
+                instrument,
+                bar.timestamp,
+            )
+            return 0.0
+        volume = sum(observations) / len(observations)
+        volume *= self.expected_open_volume_fraction
+        if not math.isfinite(volume):
+            return 0.0
+        return max(volume, 0.0) * self.max_volume_participation
+
     def _slippage_reference_bar(
         self,
         bar: BarData,
         previous_bar: BarData | None,
+        *,
+        early: bool = False,
     ) -> BarData:
         """Expose only information available at the configured fill time."""
-        if self.fill_at != "open":
+        if self.fill_at != "open" and not early:
             return bar
         if previous_bar is None:
             return BarData(

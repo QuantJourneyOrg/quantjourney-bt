@@ -305,31 +305,25 @@ class PortfolioCalculations:
 
     # Rolling ----------------------------------------------------------
     def compute_rolling_sortino(
-        self, window: int = 252, risk_free_rate: float = 0.0, target_return: float = 0.0
+        self, window: int = 252, risk_free_rate: float | None = None, target_return: float = 0.0
     ) -> pd.Series:
-        """Rolling Sortino ratio using downside deviation within the window.
+        """Use the same annual excess target and downside RMS as full-period Sortino."""
+        rate = self.risk_free_rate if risk_free_rate is None else risk_free_rate
+        x = self.metric_returns - (rate + target_return) / self.trading_days
+        downside = (x.clip(upper=0) ** 2).rolling(window).mean().pow(0.5)
+        ratio: pd.Series = x.rolling(window).mean().div(downside.where(downside > 0)) * np.sqrt(
+            self.trading_days
+        )
 
-        Filters to only negative returns for the denominator (avoids zero-padding
-        inflation) and annualises the result with sqrt(trading_days).
-        """
-        r = self.compute_returns() - (risk_free_rate / self.trading_days)
-        if len(r) == 0:
-            return pd.Series(dtype=float)
-        td = self.trading_days
-
-        def sortino_win(x: pd.Series) -> float:
-            neg = x[x < target_return]
-            if len(neg) < 2 or neg.std() == 0:
-                return np.nan
-            return (x.mean() / neg.std()) * np.sqrt(td)
-
-        return r.rolling(window=window).apply(sortino_win, raw=False)
+        return ratio
 
     def compute_annualized_return(self, returns: pd.Series | None = None) -> float:
         if returns is None:
             returns = self.returns
+        if len(returns) < 2 or not np.isfinite(returns).all() or (returns <= -1).any():
+            return np.nan
         total_return = (1 + returns).prod() - 1
-        years = (returns.index[-1] - returns.index[0]).days / 365.25
+        years = (returns.index[-1] - returns.index[0]).total_seconds() / (365.25 * 86400)
         if years <= 0:
             return np.nan
         return (1 + total_return) ** (1 / years) - 1
@@ -387,34 +381,87 @@ class PortfolioCalculations:
             },
         }
 
-    def compute_advanced_calmar_ratio(self, **kwargs) -> dict[str, Any]:
+    def compute_advanced_calmar_ratio(self, **kwargs: Any) -> dict[str, Any]:
         ann_ret = self.compute_annualized_return()
         max_dd = abs(self.compute_max_drawdown())
-        calmar = ann_ret / max_dd if max_dd != 0 else np.inf
+        calmar = ann_ret / max_dd if max_dd > 0 else np.nan
         return {"base_calmar": calmar, "status": "success"}
 
     def compute_recovery_factor(self) -> float:
-        max_dd = abs(self.compute_max_drawdown())
-        if max_dd == 0:
-            return np.inf
-        return self.compute_annualized_return() / max_dd
+        """Net profit per unit of maximum monetary loss on a unit-funded account."""
+        r = self.returns
+        if r.empty or not np.isfinite(r).all():
+            return np.nan
+        path = (1 + r).cumprod()
+        loss = (path.cummax().clip(lower=1) - path).max()
+        return float((path.iloc[-1] - 1) / loss) if loss > 0 else np.nan
 
     def compute_advanced_turnover(
         self,
         trades_df: pd.DataFrame | None = None,
-    ) -> dict[str, float]:
-        """Turnover analytics from target-weight changes."""
-        if self.weights is None:
-            return {"status": "error", "message": "No weights data"}
-        turnover = self.compute_turnover()
-        if len(turnover) == 0:
-            return {"status": "error", "message": "No turnover data"}
+    ) -> dict[str, Any]:
+        """Daily half of gross traded value over equity before the first trade."""
+        index = self.returns.index
+        if index.empty or not index.is_unique:
+            raise ValueError("Expected unique valuation dates")
+        implied = getattr(self._portfolio_data, "implied_trade_values", None)
+        buys = pd.Series(0.0, index=index)
+        sells = buys.copy()
+        if implied is not None:
+            if not implied.index.equals(index) or not np.isfinite(implied).all().all():
+                raise ValueError("Misaligned implied trades")
+            buys = implied.clip(lower=0).sum(axis=1)
+            sells = -implied.clip(upper=0).sum(axis=1)
+        elif trades_df is None:
+            return {"status": "unavailable", "message": "No execution ledger or implied trades"}
+        elif not trades_df.empty:
+            from backtester.portfolio._time import normalize_time_index_like
+
+            times = normalize_time_index_like(trades_df.set_index("Timestamp"), index).index
+            if not times.isin(index).all():
+                raise ValueError("Execution outside valuation calendar")
+            value = pd.to_numeric(trades_df["TradeValue"]).abs()
+            side = trades_df["Side"].astype(str).str.upper()
+            if not np.isfinite(value).all() or not side.isin(["BUY", "SELL"]).all():
+                raise ValueError("Invalid execution side or notional")
+            buys = (
+                value.where(side == "BUY", 0.0).groupby(times).sum().reindex(index, fill_value=0.0)
+            )
+            sells = (
+                value.where(side == "SELL", 0.0).groupby(times).sum().reindex(index, fill_value=0.0)
+            )
+        gross = buys + sells
+        nav = getattr(self._portfolio_data, "pre_trade_nav", None)
+        if nav is None:
+            nav = getattr(self._portfolio_data, "net_asset_value", None)
+        if nav is None and gross.sum() == 0:
+            turnover = gross
+        elif (
+            nav is None
+            or not nav.index.equals(index)
+            or not np.isfinite(nav).all()
+            or (nav <= 0).any()
+        ):
+            return {"status": "unavailable", "message": "Missing or invalid pre-trade NAV"}
+        else:
+            turnover = gross.div(2 * nav)
+        first = turnover[turnover > 0]
+        build = float(first.iloc[0]) if len(first) else 0.0
         avg = float(turnover.mean())
         total_turnover_ratio = float(turnover.sum())
         return {
             "total_turnover_ratio": total_turnover_ratio,
             "total_turnover_pct": total_turnover_ratio * 100,
-            "total_traded_notional": np.nan,
+            "total_traded_notional": float(gross.sum()),
+            "buy_notional": float(buys.sum()),
+            "sell_notional": float(sells.sum()),
+            "initial_build_ratio": build,
+            "excluding_build_ratio": total_turnover_ratio - build,
+            "annual_weight_change_pct": float(
+                self.compute_turnover().mean() * self.trading_days * 100
+            )
+            if self.weights is not None
+            else None,
             "total_turnover": total_turnover_ratio * 100,
             "average_turnover": avg * 100,
             "avg_daily_turnover_pct": avg * 100,
@@ -423,5 +470,5 @@ class PortfolioCalculations:
             "max_turnover": float(turnover.max()) * 100,
             "daily_turnover": avg * 100,
             "turnover_std": float(turnover.std()) * 100 if len(turnover) > 1 else 0,
-            "source": "weights_diff",
+            "source": "implied" if implied is not None else "fills",
         }

@@ -114,14 +114,14 @@ def test_timezone_aware_index_gives_the_same_numbers(tmp_path: Path) -> None:
     assert actual == expected
 
 
-def test_drawdown_peak_starts_at_the_first_close_in_the_window(tmp_path: Path) -> None:
-    # Documented behavior: a loss on the first session counts in the return, not in the drawdown.
+def test_drawdown_peak_includes_wealth_before_the_window(tmp_path: Path) -> None:
+    # The investor owns the opening capital before the first loss.
     returns = _series([0.0, -0.10, 0.0, 0.0])
     window = (str(returns.index[1].date()), str(returns.index[3].date()))
     row = compute_crisis_analysis(returns, config_path=_config(tmp_path, {"Shock": window}))
     detail = row["details"]["Shock"]
     assert detail["strategy_return"] == pytest.approx(-0.10)
-    assert detail["strategy_max_dd"] == 0.0
+    assert detail["strategy_max_dd"] == pytest.approx(-0.10)
     assert detail["strategy_worst_day"] == pytest.approx(-0.10)
 
 

@@ -31,7 +31,24 @@ def sharpe_ratio(
 ) -> pd.Series:
     rf_daily = risk_free_rate / float(days_per_year)
     excess = returns - rf_daily
-    ratio = excess.mean() / excess.std()
+    sd = excess.std()
+    ratio = excess.mean() / sd.where(sd > 0)
     if annualize:
         ratio = ratio * np.sqrt(days_per_year)
     return ratio
+
+
+def historical_es(returns: np.ndarray, confidence: float = 0.95) -> float:
+    """Signed expected shortfall. Split fractional mass at the empirical threshold."""
+    if not 0 < confidence < 1:
+        raise ValueError("Confidence must lie strictly between zero and one")
+    values = np.sort(np.asarray(returns, dtype=float))
+    if not len(values) or not np.isfinite(values).all():
+        return np.nan
+    mass = len(values) * (1 - confidence)
+    k = int(mass)
+    return (
+        float((values[:k].sum() + (mass - k) * values[k]) / mass)
+        if k < len(values)
+        else float(values.mean())
+    )

@@ -23,6 +23,8 @@ class TrendConfirmation(FundamentalBacktester):
     symbols = "AAPL ACN ADBE ADI ADP ADSK AKAM AMAT AMD ANET APH GOOGL".split()
     required_fields = ("operating_margin", "earnings_growth")
     score_method = "confirmation"
+    validation_parameter = "trend_sessions"
+    trend_sessions = 200
     tail = None
     reserve = 0.05
     schedule = "BQS"
@@ -37,7 +39,7 @@ class TrendConfirmation(FundamentalBacktester):
         panel = self.fundamentals_at(decisions)
         valid = eligible(panel, self.required_fields)
         close = self.data.get_feature("adj_close")
-        average = close.rolling(200, min_periods=200).mean()
+        average = close.rolling(self.trend_sessions, min_periods=self.trend_sessions).mean()
         valid &= average.loc[decisions].notna()
         selected = (
             (panel["operating_margin"] > 0.15)

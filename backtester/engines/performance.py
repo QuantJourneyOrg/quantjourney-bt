@@ -47,7 +47,7 @@ RESULTS_PATH = Path("./reports")
 @dataclass
 class StrategyPerformanceConfig:
     dpi: int = field(default=300)
-    risk_free_rate: float = field(default=0.02)
+    risk_free_rate: float | None = None
     confidence_level: float = field(default=0.95)
     lookback_window: int = field(default=252)
     show_text_reports: bool = field(default=True)
@@ -128,6 +128,14 @@ class StrategyPerformanceAnalysis:
     def _initialize_components(self) -> None:
         if self.portfolio_data is not None:
             self.portfolio_calc = PortfolioCalculations(self.portfolio_data)
+            rate = self.config.risk_free_rate
+            if rate is not None:
+                if not math.isfinite(rate):
+                    raise ValueError("Nonfinite risk-free rate")
+                if self.portfolio_calc._config.risk_free_rate_annual not in (None, rate):
+                    raise ValueError("Conflicting annual risk-free rates")
+                self.portfolio_calc.risk_free_rate = rate
+            self.config.risk_free_rate = self.portfolio_calc.risk_free_rate
         if self.instruments_data is not None:
             try:
                 self.instrument_calc = InstrumentCalculations(self.instruments_data)
@@ -262,6 +270,13 @@ class StrategyPerformanceAnalysis:
                     "reporting_frequency": "daily",
                 },
                 "edition": "open_source",
+                "metric_schema": "0.17.0",
+                "rate_convention": "annual arithmetic / periods per year",
+                "unavailable": {
+                    name: "Undefined denominator or insufficient history"
+                    for name, value in results.items()
+                    if isinstance(value, numbers.Real) and not math.isfinite(value)
+                },
             }
         )
         return results

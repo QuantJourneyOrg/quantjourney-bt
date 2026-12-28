@@ -397,13 +397,10 @@ class PortfolioPlots:
         ax.axhline(1.0, color=C.SPINE, lw=C.LW_HAIR, ls=":", alpha=0.65, zorder=1)
 
         # Subtitle stats
-        total_ret = (cum.iloc[-1] / cum.iloc[0] - 1) * 100
-        n_years = max((cum.index[-1] - cum.index[0]).days / 365.25, 1e-6)
-        ann_ret = ((cum.iloc[-1] / cum.iloc[0]) ** (1 / n_years) - 1) * 100
-        ann_vol = returns.std() * np.sqrt(252) * 100
-        sharpe = ann_ret / ann_vol if ann_vol > 0 else 0
-        dd = cum / cum.cummax() - 1
-        max_dd = dd.min() * 100
+        total_ret = (cum.iloc[-1] - 1) * 100
+        ann_ret = portfolio_calc.compute_annualized_return() * 100
+        sharpe = portfolio_calc.compute_sharpe_ratio()
+        max_dd = portfolio_calc.compute_max_drawdown() * 100
         subtitle = (
             f"Total: {total_ret:+.1f}%  |  "
             f"Ann.: {ann_ret:+.1f}%  |  "
@@ -875,15 +872,11 @@ class PortfolioPlots:
         tail_q = 1.0 - confidence
         var = returns.rolling(window, min_periods=window).quantile(tail_q)
 
-        def _cvar(x: np.ndarray) -> float:
-            x = x[~np.isnan(x)]
-            if len(x) == 0:
-                return np.nan
-            q = np.nanquantile(x, tail_q)
-            tail = x[x <= q]
-            return float(np.nanmean(tail)) if len(tail) else np.nan
+        from backtester.portfolio.calc.risk import historical_es
 
-        cvar = returns.rolling(window, min_periods=window).apply(_cvar, raw=True)
+        cvar = returns.rolling(window, min_periods=window).apply(
+            historical_es, raw=True, args=(confidence,)
+        )
         risk = pd.DataFrame({"VaR": var, "CVaR": cvar}).dropna() * 100
 
         if risk.empty:

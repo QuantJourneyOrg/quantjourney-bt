@@ -78,7 +78,7 @@ def compute_composite_metrics(
 
     # Max drawdown
     nav = (1.0 + oos_returns).cumprod()
-    running_max = nav.cummax()
+    running_max = nav.cummax().clip(lower=1.0)
     drawdown = (nav - running_max) / running_max
     max_dd = float(drawdown.min())
 

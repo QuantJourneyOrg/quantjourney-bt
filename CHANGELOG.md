@@ -1,5 +1,31 @@
 # QuantJourney Backtester Changelog
 
+## 0.17.0 - 2026-12-28
+
+Development candidate. The current PyPI release is 0.16.0.
+
+### Execution and portfolio controls
+- Use the available mark at each event. Reject future feature requests. Apply the cash and risk checks to each fill before booking it.
+- Reserve pending increases. Reject non-finite inputs. Delay new trailing levels until the next bar.
+- Add opt-in staged funding for long-only target orders. The default conservative policy can still reject an unfunded purchase.
+- Check final position limits and cash reserves. Keep missing volatility history distinct from measured risk.
+- Require an observed opening quote for next-open market orders. Process opening orders before intraday triggers across symbols.
+- Store pre-trade account value and contract notional with booked fills. Use both fields for validation turnover.
+- Compare linked test windows with one continuous account in quarterly and selected monthly ETF studies.
+- See the [local migration guide](_docs/local-csv.md#migrate-a-local-study-from-0160).
+
+### Measurement and validation
+- Use traded value and pre-trade portfolio value for turnover. Keep implied weight trades separate from fills.
+- Calculate recovery from monetary drawdown. Include the starting value in drawdown checks. Account for fractional mass in historical expected shortfall.
+- Identify the benchmark and the scope of each shock. Check matched quantities and fees independently of trade counts.
+- Separate rolling rank failure from the probability of backtest overfitting (PBO). Suppress headline PBO below ten distinct return paths.
+- Add optional volume limits to capacity studies. Historical volume limits do not establish executable liquidity.
+
+### Migration
+- Use `rolling_rank_failure_rate` for the rolling validation statistic. Recalculate metrics before comparing results with earlier reports.
+- Select `funding_policy="staged"` explicitly for a separate funded replay. Orders that need sale proceeds can execute later.
+- These changes do not reconstruct historical index membership or original filing versions.
+
 ## 0.16.0 - 2026-12-27
 
 ### Quarterly strategy validation

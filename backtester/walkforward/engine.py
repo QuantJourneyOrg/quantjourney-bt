@@ -193,7 +193,7 @@ class WalkForwardEngine:
 
         if self._config.verbose:
             dsr_label = (
-                "pooled-WF-DSR-style"
+                "pooled-OOS-vs-IS-hurdle"
                 if wf_result.deflated_sharpe_method == "pooled_walk_forward_dsr_style"
                 else "PSR-N1"
             )
@@ -308,7 +308,7 @@ class WalkForwardEngine:
 
         if self._config.verbose:
             dsr_label = (
-                "pooled-WF-DSR-style"
+                "pooled-OOS-vs-IS-hurdle"
                 if wf_result.deflated_sharpe_method == "pooled_walk_forward_dsr_style"
                 else "PSR-N1"
             )

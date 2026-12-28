@@ -57,6 +57,16 @@ class Impact:
 
 
 class EquityFills(FillEngine):
+    def _bar_fill_capacity(self, instrument: str, bar: Any) -> float | None:
+        if self.max_volume_participation is None or not isinstance(self.slippage, Impact):
+            return super()._bar_fill_capacity(instrument, bar)
+        adv = self.slippage.adv.at[bar.timestamp, instrument]
+        if not math.isfinite(adv) or adv <= 0:
+            return 0.0
+        return float(
+            math.floor(adv * self.max_volume_participation * self.expected_open_volume_fraction)
+        )
+
     def process_bar(self, instrument: str, bar: Any) -> list[Any]:
         model = self.slippage
         if not isinstance(model, Impact):
@@ -77,6 +87,10 @@ def simulate(
     capital: Decimal,
     impact: Impact | None = None,
     multiplier: int = 1,
+    participation: float | None = None,
+    funding_policy: str = "conservative",
+    deferred: list[dict[str, Any]] | None = None,
+    records: list[Any] | None = None,
 ) -> tuple[Any, list[Any], int]:
     """Submit long-only targets at quarter end. Use the existing next-open ledger."""
     if not capital.is_finite() or capital <= 0 or multiplier < 1:
@@ -102,6 +116,7 @@ def simulate(
         raise ValueError("This adapter requires quarterly weights and next-open execution")
     engine = EquityFills(
         fill_at=study.fill_at_price,
+        max_volume_participation=participation,
         slippage=impact or FixedBpsSlippage(bps=study.slippage_bps * multiplier),
         commission=FixedBpsCommission(bps=study.commission_bps * multiplier),
     )
@@ -119,7 +134,10 @@ def simulate(
         benchmark_returns=None,
     )
     executor = TargetWeightOrderExecutor(
-        target_weights=targets, simulator=sim, rebalance_engine=planner
+        target_weights=targets,
+        simulator=sim,
+        rebalance_engine=planner,
+        funding_policy=funding_policy,
     )
     inputs = {k: bars[k].loc[dates, symbols] for k in ("close", "open", "high", "low", "volume")}
 
@@ -135,6 +153,10 @@ def simulate(
         on_fill=executor.on_fill,
         on_bar=on_bar,
     )
+    if records is not None:
+        records.append(result)
+    if deferred is not None:
+        deferred.extend(executor.deferred)
     if (result.cash < -1e-8).any() or not np.isfinite(result.nav).all() or result.nav.min() <= 0:
         raise ValueError("Invalid cash or NAV")
     if not np.allclose(

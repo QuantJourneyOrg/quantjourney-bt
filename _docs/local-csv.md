@@ -1,12 +1,12 @@
 Tags: backtester, local-data, csv
 Created: 2026-10-31
-Updated: 2026-12-27
+Updated: 2026-12-28
 ADRs: ADR-431
 Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-Version `0.16.0` accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
+The local `0.17.0` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
 Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
@@ -301,7 +301,86 @@ The report contains 2,514 equity observations and local HTML, CSV, JSON, and PNG
 The configured SPY benchmark was absent. The chart did not substitute another instrument.
 These checks establish execution and input consistency, not investment performance validity.
 
+## Validate a multi-asset weight account
+
+Use `weight_windows` in `backtester.research.validation` with a factory that returns a new strategy for each date range and setting.
+Use only earlier dates to select a setting. Start each annual replay with earlier prices and score only the test dates.
+The replay keeps the simulated positions from this warmup. It does not carry the account between years.
+Use `weight_diagnostics` with aligned daily SPY prices to check contributions against changes in account value.
+The capacity table compares implied trade values with average dollar volume over the previous 20 sessions.
+It estimates the cost of the same trades at different sizes. It does not model actual order fills.
+
+## Check ETF orders
+
+Keep the original return series with distributions. Run a second weight model on split-adjusted prices without distributions.
+Use these same prices for next-open orders. Charge one basis point per side. One basis point is 0.01 percent.
+Compare these two price-only accounts to isolate the change in execution.
+The order account can reject orders that require more cash than the account holds.
+Inspect the rejection reasons before you compare returns.
+
+Use the previous 20 sessions to estimate volume and volatility for each instrument.
+Repeat the simulation for each account size. Increase volatility, reduce volume and increase fees in separate runs.
+The model estimates price impact. It does not guarantee that the market can fill the order.
+
+## Migrate a local study from 0.16.0
+
+Keep the previous output and the exact input files. Save each new run in a separate directory.
+Compare the same instruments, dates, signal prices, return prices and fees first.
+Record the source revision, any local changes, the lockfile and the input file checksums.
+A version string alone cannot identify a local build.
+
+### Check the event sequence
+
+A signal at the close can first cause a trade on the next bar.
+With `fill_at="open"`, supply the observed open. A missing open prevents the market fill.
+An earlier mark can value a holding. It cannot supply an execution price.
+The simulator processes opening trades before later price triggers.
+Daily bars do not show the actual sequence of all price changes within a session.
+Use the trading feature helper only inside a valid event. Direct access to a complete data frame needs a separate timing check.
+
+### Compare funding policies
+
+The default `funding_policy="conservative"` can reject a purchase before a planned sale executes.
+Use `weight_execution="orders"` and `funding_policy="staged"` for a separate long-only test.
+The staged policy waits for sale proceeds. It sizes the next purchases with the available cash.
+Cash reserves, commissions and whole lots can reduce quantities. Opening gaps can still prevent a fill.
+Use `min_trade_value` to test a minimum trade. Keep the zero threshold for the control run.
+Count delayed requests, smaller quantities and rejected orders separately. A retry can repeat an earlier request.
+This policy does not supply a broker settlement calendar or a margin loan.
+
+W02 and W05 keep the amount above each position limit in cash. The reserve then reduces the invested amount.
+A redistribution rule changes this allocation. Record it as a different case.
+Keep cash interest separate from the rate used to measure excess returns.
+
+### Read the updated measurements
+
+Net asset value (NAV) is the value of the account after liabilities.
+For each day, divide gross traded value by twice the NAV before the first trade.
+Average these ratios across all sessions, including days without trades. Multiply by the number of sessions per year.
+The initial purchase counts. Fast weights use implied trades. Order accounts use booked trades.
+Weight changes alone can include passive drift. Keep that measure separate.
+The recovery factor divides net profit by the largest monetary loss from a previous peak.
+Calmar uses annual growth and the largest percentage drawdown.
+
+Use `rolling_rank_failure_rate` for the rolling comparison. Update consumers of the former PBO label.
+The probability of backtest overfitting (PBO) requires a separate set of strategy paths and test partitions.
+The study report withholds PBO with fewer than ten distinct paths or fewer than 70 valid partitions.
+The deflated Sharpe ratio covers only the settings in that study. It excludes other strategies.
+Linked test windows restart the portfolio. They omit trades between windows.
+The quarterly replay also carries one account through all test years.
+For monthly ETF studies, set `continuous` to true in the validation settings for `lookback` or `drift_threshold`.
+The continuous test starts in cash. It uses earlier observations to calculate the first signal.
+The next year starts with the existing portfolio. The final value includes open positions.
+Compare the selected rule with the fixed rule on the same dates.
+The difference from linked returns also includes the change in starting positions and subsequent compounding.
+
 ## Changelog
+
+- 2026-12-28 — Explain local execution, turnover and selection changes in the 0.17.0 candidate — ADR-431.
+
+- 2026-12-28 — Check ETF orders. ADR-431.
+
+- 2026-12-27 — Describe bounded weight replays and their capacity limits. ADR-431.
 
 - 2026-12-27 — Update the source version for quarterly validation. ADR-431.
 

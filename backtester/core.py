@@ -50,6 +50,7 @@ from backtester.portfolio.accounting.cash_yield import annual_cash_rate
 from backtester.version import __version__ as BACKTESTER_VERSION
 
 if TYPE_CHECKING:
+    from backtester.execution.simulator import ExecutionSimulator
     from backtester.portfolio.instr_data import InstrumentData
     from backtester.portfolio.portf_data import PortfolioData
     from backtester.portfolio.weight_cost import WeightCostBreakdown
@@ -321,6 +322,8 @@ class Backtester(SDKClientMixin, ReportingMixin):
         benchmark_returns: pd.Series | None = None,
         # ── Risk model ──
         risk_model: Any = None,  # RiskModel instance (applied between weights and rebalance)
+        funding_policy: str = "conservative",
+        min_trade_value: float = 0.0,
         pre_trade_risk: Any = None,  # PreTradeRisk for concrete orders (opt-in limits)
         # ── Performance flags ──
         skip_analysis: bool = False,  # skip StrategyPerformanceAnalysis (saves ~800ms)
@@ -534,12 +537,18 @@ class Backtester(SDKClientMixin, ReportingMixin):
         # ── Execution mode ──
         self.execution_mode = execution_mode  # "weights" or "orders"
         self.weight_execution = weight_execution
+        if (funding_policy != "conservative" or min_trade_value != 0) and (
+            execution_mode != "weights" or weight_execution != "orders"
+        ):
+            raise ValueError("Rebalance funding applies only to weight orders")
+        self.funding_policy = funding_policy
+        self.min_trade_value = min_trade_value
         self.contract_specs = {
             str(symbol).upper(): spec for symbol, spec in (contract_specs or {}).items()
         }
         self.instrument_specs: dict[str, dict[str, Any]] = {}
         self.fill_engine = None
-        self.execution_simulator = None
+        self.execution_simulator: ExecutionSimulator | None = None
         if execution_mode == "orders" or weight_execution == "orders":
             from backtester.execution import FillEngine
 
@@ -582,7 +591,10 @@ class Backtester(SDKClientMixin, ReportingMixin):
                 )
             )
         self.pre_trade_risk = pre_trade_risk
+        self._target_cap = max_position_size
         if max_position_size is not None:
+            if not np.isfinite(max_position_size) or max_position_size <= 0:
+                raise ValueError("max_position_size must be positive and finite")
             if self.execution_mode == "weights" and risk_model is None:
                 # Route the explicit cap into the existing weight-cap path so
                 # the knob is actually enforced instead of being a report label.
@@ -597,16 +609,21 @@ class Backtester(SDKClientMixin, ReportingMixin):
                     f"[Backtester] max_position_size={self.max_position_size:.2%} "
                     "enforced via PositionLimitModel weight cap."
                 )
-            else:
-                logger.warning(
-                    "[Backtester] max_position_size accepted for report metadata "
-                    "only — not enforced (orders mode or custom risk_model supplied)."
-                )
+            elif self.execution_mode != "weights":
+                self.pre_trade_risk.max_position_size = self.max_position_size
         if target_volatility is not None:
-            logger.warning(
-                "[Backtester] target_volatility accepted for report metadata "
-                "only — volatility targeting is not enforced."
-            )
+            if (
+                risk_model is not None
+                or self.execution_mode != "weights"
+                or not np.isfinite(target_volatility)
+                or target_volatility <= 0
+            ):
+                raise ValueError(
+                    "Use a positive volatility target in weight mode without a custom risk model"
+                )
+            from backtester.risk.vol_target import VolTargetModel
+
+            self._risk_model = VolTargetModel(target_vol=self.target_volatility)
 
         # ── Per-mode ignored-knob warning (only knobs EXPLICITLY set) ──
         ignored_knobs: list[str] = []
@@ -873,13 +890,11 @@ class Backtester(SDKClientMixin, ReportingMixin):
                     params = ind_dict.get("params", {})
 
                     if not func_name:
-                        logger.error(f"Missing 'function' in indicator config: {ind_dict}")
-                        continue
+                        raise ValueError("Missing indicator function")
 
                     indicator_func = getattr(self.ti, func_name, None)
                     if indicator_func is None:
-                        logger.error(f"Unknown indicator function: {func_name}")
-                        continue
+                        raise ValueError(f"Unknown indicator function: {func_name}")
 
                     # Resolve periods — single int or list
                     periods = params.get("periods", [])
@@ -938,10 +953,13 @@ class Backtester(SDKClientMixin, ReportingMixin):
                     logger.info(f"Stored features for {instrument}: {stored_features}")
 
                 except Exception as e:
-                    logger.error(
-                        f"Error calculating {ind_dict.get('function', '?')} for {instrument}: {e}"
+                    message = (
+                        f"Indicator {ind_dict.get('function', '?')} failed for {instrument} "
+                        f"from {parameters.index[0]} to {parameters.index[-1]}"
                     )
-                    continue
+                    if not ind_dict.get("optional", False):
+                        raise ValueError(message) from e
+                    logger.warning("%s (optional): %s", message, type(e).__name__)
 
         if indicator_columns:
             computed = pd.DataFrame(indicator_columns, index=parameters.index)
@@ -1053,7 +1071,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self._require_order_context()
         return self.fill_engine.cancel_all(instrument=instrument)
 
-    def feature(self, instrument: str, name: str, date=None):
+    def feature(self, instrument: str, name: str, date: Any = None) -> Any:
         """Return one feature value for an instrument/date.
 
         The helper first looks for a regular InstrumentData feature such as
@@ -1062,8 +1080,18 @@ class Backtester(SDKClientMixin, ReportingMixin):
         ``signal``/``signals``, ``weight``/``weights`` and
         ``position``/``positions`` for the current strategy.
         """
+        cutoff = pd.Timestamp(self._require_order_context()["date"])
         if date is None:
-            date = self._require_order_context()["date"]
+            date = cutoff
+        if not pd.api.types.is_scalar(date) or isinstance(date, (bool, int, float, np.number)):
+            raise ValueError("feature requires a single timestamp")
+        date = pd.Timestamp(date)
+        if date.tz is None and cutoff.tz is not None:
+            date = date.tz_localize(cutoff.tz)
+        elif date.tz is not None:
+            date = date.tz_convert(cutoff.tz)
+        if pd.isna(date) or date > cutoff:
+            raise ValueError("Feature exceeds the current information cutoff")
 
         feature_aliases = {
             "signal": "signals",
@@ -1552,6 +1580,28 @@ class Backtester(SDKClientMixin, ReportingMixin):
         weights = self._validate_weights(weights)
         self.instruments_data.add_strategy_data(self.strategy_name, "weights", weights)
 
+    def _cash_reserve(self, dates: pd.Index) -> float | pd.Series:
+        raw = self.portfolio_data.cash_buffer
+        if raw is None:
+            return 0.05
+        if isinstance(raw, pd.Series):
+            if raw.index.has_duplicates or any(isinstance(v, (bool, np.bool_)) for v in raw):
+                raise ValueError("cash_buffer requires unique dates and numeric fractions")
+            aligned = normalize_time_index_like(pd.to_numeric(raw, errors="raise"), dates)
+            if not isinstance(aligned, pd.Series):
+                raise TypeError("Expected one cash reserve per session")
+            if not aligned.between(0.0, 1.0).fillna(False).all():
+                raise ValueError("cash_buffer must be in [0,1]")
+            resolved = aligned.sort_index().reindex(dates, method="ffill")
+            if resolved.isna().any():
+                raise ValueError("cash_buffer unavailable for first session")
+            return resolved
+        if isinstance(raw, (bool, np.bool_)) or not isinstance(raw, (float, int, np.number)):
+            raise TypeError("cash_buffer must be a float fraction or pd.Series")
+        if not 0 <= raw <= 1:
+            raise ValueError("cash_buffer must be in [0,1]")
+        return float(raw)
+
     def _apply_risk_model(self) -> None:
         """Apply pluggable risk model to adjust weights before rebalance.
 
@@ -1576,6 +1626,10 @@ class Backtester(SDKClientMixin, ReportingMixin):
         if sector_map:
             metadata["sectors"] = sector_map
         adjusted = self._risk_model.adjust(weights, returns, metadata=metadata)
+        if not np.isfinite(adjusted.to_numpy(dtype=float)).all():
+            raise ValueError("Risk model returned nonfinite weights")
+        if self._target_cap is not None:
+            adjusted = adjusted.clip(-self._target_cap, self._target_cap)
         adjusted = self._validate_weights(adjusted)
 
         # Overwrite weights with risk-adjusted version
@@ -1644,27 +1698,24 @@ class Backtester(SDKClientMixin, ReportingMixin):
         instruments = close_prices.columns.tolist()
         all_dates = close_prices.index
 
-        # Try to get full OHLCV; fall back to close ONLY for genuinely missing
-        # fields (KeyError/AttributeError). Any other failure re-raises: a
-        # blanket fallback silently disables intrabar stop/limit detection.
+        # A missing opening price cannot be inferred from that session’s close.
         degraded_fields: list[str] = []
 
-        def _feature_or_close(field: str) -> pd.DataFrame:
+        def _optional_ohlc(field: str) -> pd.DataFrame:
             try:
                 return self.instruments_data.get_feature(field)
             except (KeyError, AttributeError):
                 degraded_fields.append(field)
-                return close_prices
+                return pd.DataFrame(np.nan, index=close_prices.index, columns=close_prices.columns)
 
-        open_prices = _feature_or_close("open")
-        high_prices = _feature_or_close("high")
-        low_prices = _feature_or_close("low")
+        open_prices = _optional_ohlc("open")
+        high_prices = _optional_ohlc("high")
+        low_prices = _optional_ohlc("low")
         if degraded_fields and not getattr(self, "_warned_ohlc_degraded", False):
             self._warned_ohlc_degraded = True
             logger.warning(
                 "[Backtester] OHLC unavailable (missing: "
-                f"{', '.join(degraded_fields)}) — bars degraded to close-only; "
-                "stop/limit intrabar triggers disabled."
+                f"{', '.join(degraded_fields)}) — unavailable prices cannot trigger execution."
             )
         try:
             volume_data = self.instruments_data.get_feature("volume")
@@ -1733,13 +1784,14 @@ class Backtester(SDKClientMixin, ReportingMixin):
             contract_spec_resolver=self._contract_spec,
             settlement_currency=self.base_currency,
         )
-        self.execution_simulator = ExecutionSimulator(
+        simulator = ExecutionSimulator(
             fill_engine=self.fill_engine,
             ledger=ledger,
             pre_trade_risk=self.pre_trade_risk,
         )
+        self.execution_simulator = simulator
         try:
-            result = self.execution_simulator.run(
+            result = simulator.run(
                 close=close_prices,
                 open_=open_prices,
                 high=high_prices,
@@ -1752,6 +1804,11 @@ class Backtester(SDKClientMixin, ReportingMixin):
             self._order_context = {}
 
         # Store results
+        self._store_trade_evidence(
+            pd.Series(simulator.pre_trade_nav, dtype=float)
+            .reindex(result.nav.index)
+            .fillna(result.nav)
+        )
         self.portfolio_data.update_net_asset_value(result.nav)
         self.portfolio_data.update_positions(result.positions)
         self._store_accounting_ledger(result.position_values, result.cash)
@@ -1796,45 +1853,25 @@ class Backtester(SDKClientMixin, ReportingMixin):
             "strategies", self.strategy_name, "weights"
         ).reindex(index=all_dates, columns=instruments)
 
-        raw_cash_buffer = self.portfolio_data.cash_buffer
-        if isinstance(raw_cash_buffer, pd.Series):
-            cash_buffer = (
-                normalize_time_index_like(
-                    pd.to_numeric(raw_cash_buffer, errors="coerce"), all_dates
-                )
-                .reindex(all_dates)
-                .ffill()
-                .fillna(0.05)
-            )
-            target_weights = target_weights.multiply(1.0 - cash_buffer, axis=0)
-        elif raw_cash_buffer is None or isinstance(raw_cash_buffer, bool):
-            target_weights = target_weights * 0.95
-        elif isinstance(raw_cash_buffer, (int, float, np.integer, np.floating)):
-            target_weights = target_weights * (1.0 - float(raw_cash_buffer))
-        else:
-            raise TypeError(
-                "cash_buffer must be a float fraction or pd.Series indexed by "
-                f"date, got {type(raw_cash_buffer).__name__}"
-            )
+        target_weights = target_weights.multiply(1.0 - self._cash_reserve(all_dates), axis=0)
 
         degraded_fields: list[str] = []
 
-        def _feature_or_close(field: str) -> pd.DataFrame:
+        def _optional_ohlc(field: str) -> pd.DataFrame:
             try:
                 return self.instruments_data.get_feature(field)
             except (KeyError, AttributeError):
                 degraded_fields.append(field)
-                return close_prices
+                return pd.DataFrame(np.nan, index=close_prices.index, columns=close_prices.columns)
 
-        open_prices = _feature_or_close("open")
-        high_prices = _feature_or_close("high")
-        low_prices = _feature_or_close("low")
+        open_prices = _optional_ohlc("open")
+        high_prices = _optional_ohlc("high")
+        low_prices = _optional_ohlc("low")
         if degraded_fields and not getattr(self, "_warned_ohlc_degraded", False):
             self._warned_ohlc_degraded = True
             logger.warning(
                 "[Backtester] OHLC unavailable (missing: "
-                f"{', '.join(degraded_fields)}) — bars degraded to close-only; "
-                "stop/limit intrabar triggers disabled."
+                f"{', '.join(degraded_fields)}) — unavailable prices cannot trigger execution."
             )
         try:
             volume_data = self.instruments_data.get_feature("volume")
@@ -1880,6 +1917,8 @@ class Backtester(SDKClientMixin, ReportingMixin):
             target_weights=target_weights,
             simulator=simulator,
             rebalance_engine=planner,
+            funding_policy=self.funding_policy,
+            min_trade_value=self.min_trade_value,
         )
         self.execution_simulator = simulator
         self._weight_order_executor = executor
@@ -1935,6 +1974,11 @@ class Backtester(SDKClientMixin, ReportingMixin):
             on_fill=_on_fill,
         )
 
+        self._store_trade_evidence(
+            pd.Series(simulator.pre_trade_nav, dtype=float)
+            .reindex(result.nav.index)
+            .fillna(result.nav)
+        )
         self.portfolio_data.update_net_asset_value(result.nav)
         self.portfolio_data.update_positions(result.positions)
         self._store_accounting_ledger(result.position_values, result.cash)
@@ -2074,6 +2118,13 @@ class Backtester(SDKClientMixin, ReportingMixin):
             costs / previous,
             reference_exposure=reference_exposure,
         )
+
+    def _store_trade_evidence(self, nav: pd.Series, values: pd.DataFrame | None = None) -> None:
+        book = self.portfolio_data
+        if book is None:
+            raise RuntimeError("Missing portfolio for transaction evidence")
+        book.pre_trade_nav = nav
+        book.implied_trade_values = values
 
     def _store_accounting_ledger(self, position_values: pd.DataFrame, cash: pd.Series) -> None:
         """Store and validate NAV components, including lightweight test doubles."""
@@ -2242,40 +2293,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
 
         all_dates = target_weights.index
 
-        raw_cash_buffer = self.portfolio_data.cash_buffer
-        # Accept float, int (cash_buffer=0 means "no buffer") and pd.Series
-        # (per-date buffer, matching the documented Union[float, pd.Series]).
-        # bool is an int subclass but True/False are never a valid buffer
-        # fraction (True would mean a nonsensical 100% buffer), so bools fall
-        # through to the 5% default (long-standing documented behaviour).
-        # Any other type raises instead of silently running with 5%.
-        if isinstance(raw_cash_buffer, pd.Series):
-            # Per-date buffer: align to the run dates, forward-fill between
-            # provided dates, default 5% before the series starts.
-            cash_buffer = (
-                normalize_time_index_like(
-                    pd.to_numeric(raw_cash_buffer, errors="coerce"),
-                    all_dates,
-                )
-                .reindex(all_dates)
-                .ffill()
-                .fillna(0.05)
-            )
-        elif raw_cash_buffer is None or isinstance(raw_cash_buffer, bool):
-            cash_buffer = 0.05
-        elif isinstance(raw_cash_buffer, (int, float, np.integer, np.floating)):
-            cash_buffer = float(raw_cash_buffer)
-        else:
-            raise TypeError(
-                "cash_buffer must be a float fraction or pd.Series indexed by "
-                f"date, got {type(raw_cash_buffer).__name__}"
-            )
-
-        # Apply cash buffer to target weights (row-wise when per-date Series)
-        if isinstance(cash_buffer, pd.Series):
-            target_weights_inv = target_weights.multiply(1.0 - cash_buffer, axis=0)
-        else:
-            target_weights_inv = target_weights * (1.0 - cash_buffer)
+        target_weights_inv = target_weights.multiply(1.0 - self._cash_reserve(all_dates), axis=0)
 
         # Asset returns for NAV/PnL accounting: NaN only INSIDE a gap, with
         # the resume-bar return bridged across it. The rebalance engine treats
@@ -2363,6 +2381,8 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.portfolio_data.update_weights(result.weights)
         self.portfolio_data.returns = result.returns
         self.portfolio_data.total_transaction_costs = cost_breakdown.total_cost
+        implied = cost_breakdown.trade_values * np.sign(cost_breakdown.quantity_deltas)
+        self._store_trade_evidence(result.nav + cost_breakdown.total_cost, implied)
         self._weight_cost_breakdown = cost_breakdown
         self._store_accounting_risk(result)
 

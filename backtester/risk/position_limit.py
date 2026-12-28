@@ -61,7 +61,20 @@ class PositionLimitModel(RiskModel):
         *,
         metadata: dict | None = None,
     ) -> pd.DataFrame:
-        out = weights.copy()
+        if (
+            not 0 <= self.min_weight <= self.max_weight
+            or not np.isfinite(self.min_weight)
+            or not self.max_total_leverage >= 0
+        ):
+            raise ValueError("Invalid weight floor, cap or gross limit")
+        if not np.isfinite(weights.to_numpy(dtype=float)).all():
+            raise ValueError("Nonfinite target weights")
+        sectors = (metadata or {}).get("sectors", {})
+        if self.sector_limits and set(weights.columns).difference(sectors):
+            raise ValueError("Missing sector classification")
+        if any(not np.isfinite(x) or x < 0 for x in self.sector_limits.values()):
+            raise ValueError("Invalid sector limit")
+        out = weights.astype(float).copy()
 
         # Vectorized pre-screen: only rows where a constraint can actually
         # bind go through the per-row adjustment path. Rows that provably
@@ -96,13 +109,29 @@ class PositionLimitModel(RiskModel):
             if total > self.max_total_leverage:
                 row = row * (self.max_total_leverage / total)
 
-            # 4) Per-instrument floor after leverage scaling.
             if self.min_weight > 0:
+                # Reserve floors first. Drop the smallest names when the floors alone cannot fit.
+                def fit(part: pd.Series, limit: float) -> pd.Series:
+                    names = sorted(
+                        (x for x in part.index if abs(part[x]) > 1e-10),
+                        key=lambda x: (-abs(part[x]), str(x)),
+                    )
+                    if np.isfinite(limit):
+                        names = names[: int((limit + 1e-12) / self.min_weight)]
+                    result = part * 0
+                    if names:
+                        extra = (part.loc[names].abs() - self.min_weight).clip(lower=0)
+                        budget = max(0.0, limit - self.min_weight * len(names))
+                        if extra.sum() > budget:
+                            extra *= budget / extra.sum()
+                        result.loc[names] = np.sign(part.loc[names]) * (self.min_weight + extra)
+                    return result
+
                 row = self._apply_floor(row)
-                row = self._apply_cap(row)
-                total = row.abs().sum()
-                if total > self.max_total_leverage:
-                    row = row * (self.max_total_leverage / total)
+                for sector, limit in self.sector_limits.items():
+                    mask = row.index.isin([x for x in row.index if sectors[x] == sector])
+                    row.loc[mask] = fit(row.loc[mask], limit)
+                row = fit(row, self.max_total_leverage)
 
             out.iloc[i] = row
 

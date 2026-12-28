@@ -301,6 +301,12 @@ def test_indicator_batch_keeps_dataframe_outputs_alignment_and_error_continuatio
         ],
         instruments_data=SimpleNamespace(prices=prices, parameters=parameters.copy()),
     )
+    import pytest
+
+    with pytest.raises(ValueError, match="Indicator FAIL failed for AAPL") as caught:
+        asyncio.run(Backtester._compute_indicators(state))
+    assert str(caught.value.__cause__) == "Expected test-only indicator failure"
+    state.indicators_config[0]["optional"] = True
     asyncio.run(Backtester._compute_indicators(state))
     actual = state.instruments_data.parameters
     close = prices[("AAPL", "adj_close")]

@@ -1,6 +1,6 @@
 Tags: backtester, fundamentals, research, cross-sectional, FMP, EODHD
 Created: 2026-12-24
-Updated: 2026-12-27
+Updated: 2026-12-28
 ADRs: ADR-431 (proposed execution and data constraints)
 Repos: quantjourney-bt
 
@@ -389,7 +389,12 @@ settings = {
 results = experiments(output_directory, strategy_directory, replay, settings)
 ```
 
-Include the strategy's initial holding count and reserve in the grid.
+Include the initial setting and cash reserve in each grid.
+For W42 through W46 and W49, use `holdings`.
+For W47, use `margin_floor_pct` with the base value 15.
+For W48, use `growth_floor_pct` with the base value 0.
+For W50, use `trend_sessions` with the base value 200. The maximum is 252 sessions.
+These three screens hold all qualifying stocks. The order history leaves the rank empty for binary decisions.
 Use integer percentages from 0 to 99. A fully invested account has a zero cash reserve.
 The replay checks daily account values against the base run.
 Each test year starts a separate account. The linked test returns exclude liquidation costs between accounts.
@@ -399,7 +404,23 @@ The model uses the previous 20 sessions for volume and volatility. It does not l
 Use `backtester.research.analysis` to reconcile the fills and compare the two accounts.
 Supply the random seed and sample counts for each comparison.
 
+## Check selection risk
+
+Use daily returns and a zero cash rate. The probabilistic Sharpe ratio tests the fixed rule against zero.
+The deflated Sharpe ratio adjusts the winning rule for selection. It uses the full trial count, including correlated trials.
+The two tests use daily skewness and raw kurtosis.
+
+Split the history into eight consecutive blocks. Select four for training and use the other four for testing.
+Repeat this calculation for all 70 combinations. Give tied test results their average rank. Give tied training winners equal weight.
+Count a test rank at or below the median as an overfit. Exclude partitions with undefined risk or no ranking information.
+The fraction of overfits estimates the probability of backtest overfitting. This test uses existing paths. It does not refit a live strategy.
+See `validation/selection.csv` for the individual partitions. Use the walk-forward results for chronological tests.
+
 ## Changelog
+
+- 2026-12-28 — Check selection risk. ADR-431.
+
+- 2026-12-27 — Describe variable-size quarterly screens and their control parameters. ADR-431.
 
 - 2026-12-27 — Describe the local quarterly replay and its checks. ADR-431.
 

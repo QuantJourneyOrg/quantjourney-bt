@@ -160,7 +160,7 @@ def _annualize_sharpe(returns: pd.Series) -> float:
 def _max_drawdown(returns: pd.Series) -> float:
     """Max drawdown from a daily returns series."""
     cum = (1 + returns).cumprod()
-    dd = cum / cum.cummax() - 1
+    dd = cum / cum.cummax().clip(lower=1.0) - 1
     return float(dd.min()) if len(dd) > 0 else 0.0
 
 

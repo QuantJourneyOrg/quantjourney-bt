@@ -12,7 +12,8 @@ Licensed under the Apache License 2.0.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 
 import numpy as np
 import pandas as pd
@@ -84,6 +85,7 @@ class ExecutionSimulator:
         """
         self.fill_engine.reset()
         self.ledger.reset()
+        self.pre_trade_nav: dict[object, float] = {}
         instruments = list(close.columns)
         all_dates = close.index
         self.ledger.prepare_history(all_dates)
@@ -116,6 +118,24 @@ class ExecutionSimulator:
         previous_check = getattr(self.fill_engine, "pre_submit_check", None)
         previous_price_validator = getattr(self.fill_engine, "price_validator", None)
         previous_fill_check = getattr(self.fill_engine, "pre_fill_check", None)
+        previous_book = self.fill_engine.book_fill
+        booked: dict[int, float] = {}
+
+        def book(fill: Fill) -> Fill:
+            if fill.timestamp not in self.pre_trade_nav:
+                self.pre_trade_nav[fill.timestamp] = self.ledger.mark_to_market(self._risk_prices)[
+                    0
+                ]
+            amount = self.ledger.apply_fill(fill).trade_notional
+            receipt = replace(
+                fill,
+                pre_trade_nav=Decimal(str(self.pre_trade_nav[fill.timestamp])),
+                traded_notional=abs(Decimal(str(amount))),
+            )
+            booked[id(receipt)] = amount
+            return receipt
+
+        self.fill_engine.book_fill = book
         self._external_pre_submit_check = previous_check
         self._external_pre_fill_check = previous_fill_check
         self.fill_engine.pre_submit_check = self._pre_submit_rejection_reason
@@ -132,7 +152,6 @@ class ExecutionSimulator:
                 self._current_prices = {}
                 for column, instrument in enumerate(instruments):
                     close_value = close_values[row, column]
-                    self.ledger.observe_mark(instrument, close_value)
                     self._current_prices[instrument] = close_value
                     bars[instrument] = BarData(
                         timestamp=date,
@@ -143,21 +162,26 @@ class ExecutionSimulator:
                         volume=float(volume_values[row, column]),
                     )
 
-                self._risk_prices = {
-                    instrument: (
-                        bars[instrument].open
-                        if self.fill_engine.fill_at == "open"
-                        else bars[instrument].close
-                    )
-                    for instrument in instruments
-                }
+                opening_marks: dict[str, object] = {name: bars[name].open for name in instruments}
 
-                for instrument in instruments:
-                    bar = bars[instrument]
-                    for fill in self.fill_engine.process_bar(instrument, bar):
-                        accounting = self.ledger.apply_fill(fill)
+                # Submit sequence breaks equal-priority ties independently of frame layout.
+                priority: dict[str, int] = {}
+                active = self.fill_engine.pending_orders
+                for i, pending in enumerate(active):
+                    priority.setdefault(pending.instrument, i)
+                sequence = sorted(instruments, key=lambda x: (priority.get(x, len(active)), x))
+                closing_marks = self._current_prices
+                for phase, execute in self.fill_engine.session_phases(bars, sequence, active):
+                    self._risk_prices = closing_marks if phase == "close" else opening_marks
+                    self._current_prices = self._risk_prices
+                    for fill in execute():
+                        notional = booked.pop(id(fill))
                         if on_fill is not None:
-                            on_fill(fill, accounting.trade_notional)
+                            on_fill(fill, notional)
+                self._current_prices = closing_marks
+                # Until this point a missing Open can only use an earlier mark.
+                for instrument in instruments:
+                    self.ledger.observe_mark(instrument, self._current_prices[instrument])
 
                 if cash_returns is not None:
                     self.ledger.accrue_cash_interest(0.0)  # Validate the post-fill book.
@@ -178,6 +202,7 @@ class ExecutionSimulator:
                     prices=self._current_prices,
                 )
         finally:
+            self.fill_engine.book_fill = previous_book
             self.fill_engine.pre_submit_check = previous_check
             self.fill_engine.price_validator = previous_price_validator
             self.fill_engine.pre_fill_check = previous_fill_check
@@ -228,6 +253,7 @@ class ExecutionSimulator:
             quantity=float(fill_quantity),
             order_type=OrderType.MARKET,
             created_at=order.created_at,
+            oco_pair_id=order.oco_pair_id,
             tag=f"fill_check:{order.order_id}",
         )
         other_pending = [
@@ -293,7 +319,26 @@ class TargetWeightOrderExecutor:
         target_weights: pd.DataFrame,
         simulator: ExecutionSimulator,
         rebalance_engine: object,
+        funding_policy: str = "conservative",
+        min_trade_value: float = 0.0,
+        max_retries: int = 3,
     ) -> None:
+        if (
+            funding_policy not in {"conservative", "staged"}
+            or not np.isfinite(min_trade_value)
+            or min_trade_value < 0
+            or max_retries < 0
+        ):
+            raise ValueError("Invalid rebalance funding settings")
+        if funding_policy == "staged" and (
+            (target_weights < 0).any().any() or (target_weights.sum(axis=1) > 1 + 1e-10).any()
+        ):
+            raise ValueError("Staged execution requires funded long-only targets")
+        self.funding_policy = funding_policy
+        self.min_trade_value = min_trade_value
+        self.max_retries = max_retries
+        self.retries = 0
+        self.deferred: list[dict[str, object]] = []
         self.simulator = simulator
         self.fill_engine = simulator.fill_engine
         self.ledger = simulator.ledger
@@ -382,6 +427,8 @@ class TargetWeightOrderExecutor:
             )
             if same_intent and self._pending_rebalance_orders():
                 return BatchSubmissionResult((), ())
+            if not same_intent:
+                self.retries = 0
             self._cancel_pending_rebalance_orders()
             self._active_desired_weights = desired
             self._active_reason = next_reason
@@ -415,6 +462,62 @@ class TargetWeightOrderExecutor:
                 self.rebalance_engine.record_target_reconciled(reason=self._active_reason)
                 self._clear_active_target()
             return BatchSubmissionResult((), ())
+        contingent = False
+        if self.funding_policy == "staged":
+            # Never finance a purchase from the same opening auction's prospective sales.
+            reductions = [o for o in orders if o.side == OrderSide.SELL]
+            buys = [o for o in orders if o.side == OrderSide.BUY]
+            if reductions and buys:
+                contingent = True
+                for buy in buys:
+                    self.deferred.append(
+                        dict(
+                            date=str(date),
+                            symbol=buy.instrument,
+                            quantity=buy.quantity,
+                            reason="await proceeds",
+                        )
+                    )
+                orders = reductions
+            elif buys:
+                if self.retries > self.max_retries:
+                    self.deferred.append(dict(date=str(date), reason="retry limit"))
+                    self._clear_active_target()
+                    return BatchSubmissionResult((), ())
+                self.retries += 1
+                # A common scale at decision prices. Check each real fill again after gaps.
+                reserve = max(0.0, 1.0 - sum(self._active_desired_weights.values()))
+                budget = max(0.0, self.ledger.cash - nav * reserve)
+                demand = 0.0
+                for buy in buys:
+                    px = float(marks[buy.instrument])
+                    value = self.ledger.trade_notional(buy.instrument, buy.quantity, px)
+                    demand += value + self.fill_engine.commission.compute(
+                        price=px, quantity=buy.quantity, notional=value
+                    )
+                scale = min(1.0, budget / demand) if demand > 0 else 0.0
+                orders = []
+                for buy in buys:
+                    qty = self.ledger.contract_spec(buy.instrument).round_quantity(
+                        buy.quantity * scale
+                    )
+                    if qty < buy.quantity:
+                        contingent = True
+                        self.deferred.append(
+                            dict(
+                                date=str(date),
+                                symbol=buy.instrument,
+                                quantity=buy.quantity - qty,
+                                reason="cash reserve or lot",
+                            )
+                        )
+                    if qty > 0:
+                        buy.quantity = qty
+                        orders.append(buy)
+                if not orders:
+                    self._clear_active_target()
+                    return BatchSubmissionResult((), ())
+            orders.sort(key=lambda o: o.instrument)
         result = self.simulator.submit_batch(orders)
         # Retries size all remaining deltas from current positions. Only this
         # batch can still be outstanding. Keep earlier rejections in the audit log.
@@ -428,7 +531,7 @@ class TargetWeightOrderExecutor:
             )
             for symbol in self.ledger.instruments
         )
-        self._active_batch_incomplete = bool(result.rejected_order_ids) or unpriced
+        self._active_batch_incomplete = bool(result.rejected_order_ids) or unpriced or contingent
         self.rebalance_engine.record_submission(
             timestamp=date,
             submitted=len(result.submitted_order_ids),
@@ -453,6 +556,7 @@ class TargetWeightOrderExecutor:
         )
 
     def _clear_active_target(self) -> None:
+        self.retries = 0
         self._active_desired_weights = None
         self._active_reason = "policy"
         self._active_order_ids = set()
@@ -486,7 +590,10 @@ class TargetWeightOrderExecutor:
             delta = abs(float(target_quantity) - current_quantity)
             if delta <= 1e-12:
                 continue
-            if delta * unit_notional / abs(float(nav)) >= min_trade_weight:
+            if (
+                delta * unit_notional >= self.min_trade_value
+                and delta * unit_notional / abs(float(nav)) >= min_trade_weight
+            ):
                 return False
         return True
 
@@ -561,7 +668,14 @@ class TargetWeightOrderExecutor:
             if abs(delta) <= 1e-12:
                 continue
             delta_weight = abs(delta) * unit_notional / max(abs(float(nav)), 1e-12)
-            if delta_weight + 1e-12 < min_trade_weight:
+            if (
+                reason not in {"circuit_breaker", "post_cooldown"}
+                and target_quantity != 0
+                and (
+                    abs(delta) * unit_notional < self.min_trade_value
+                    or delta_weight + 1e-12 < min_trade_weight
+                )
+            ):
                 continue
             order = self._order_from_delta(
                 instrument=instrument,

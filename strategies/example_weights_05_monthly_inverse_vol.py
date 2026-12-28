@@ -49,7 +49,9 @@ class MonthlyInverseVol(Backtester):
 
     def _compute_weights(self) -> pd.DataFrame:
         close = self.instruments_data.get_feature("adj_close")
-        realized_vol = close.pct_change().rolling(self.lookback).std() * np.sqrt(252)
+        realized_vol = close.pct_change(fill_method=None).rolling(self.lookback).std() * np.sqrt(
+            252
+        )
         inverse_vol = 1.0 / realized_vol.replace(0.0, np.nan)
         weights = inverse_vol.div(inverse_vol.sum(axis=1), axis=0).fillna(0.0)
         return weights.clip(upper=0.35)
