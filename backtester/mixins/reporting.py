@@ -184,6 +184,17 @@ class ReportingMixin:
     def _build_run_metadata(self) -> dict[str, Any]:
         """Build machine-readable metadata saved next to report results."""
         benchmark = getattr(self, "_benchmark", {}) or {}
+        risk = getattr(self, "pre_trade_risk", None)
+        direct = getattr(self, "execution_mode", None) == "orders"
+        targets = (
+            getattr(self, "execution_mode", None) == "weights"
+            and getattr(self, "weight_execution", None) == "orders"
+        )
+        profile = (
+            risk.funding_profile()
+            if (direct or targets) and risk is not None and hasattr(risk, "funding_profile")
+            else {"profile": "unknown" if direct or targets else "weight_account"}
+        )
         period = getattr(self, "backtest_period", None)
         cash = getattr(getattr(self, "portfolio_data", None), "cash", None)
         rate = float(getattr(self, "cash_yield_annual", 0))
@@ -192,7 +203,7 @@ class ReportingMixin:
             no_credit = int((cash.iloc[:-1] <= 0).sum()) if rate else len(cash) - 1
         return {
             "backtester_version": BACKTESTER_VERSION,
-            "schema_version": "0.17.0",
+            "schema_version": "0.17.1",
             "carry_model": "none",
             "weight_execution": getattr(self, "weight_execution", None),
             "fill_at": getattr(getattr(self, "fill_engine", None), "fill_at", None),
@@ -203,7 +214,8 @@ class ReportingMixin:
             "cash_reserve": self._json_safe(
                 getattr(getattr(self, "portfolio_data", None), "cash_buffer", None)
             ),
-            "funding_policy": getattr(self, "funding_policy", "conservative"),
+            "funding_policy": getattr(self, "funding_policy", "conservative") if targets else None,
+            "funding_profile": profile,
             "price_basis": "undeclared unless specified in the input manifest",
             "transport": "local"
             if getattr(self, "_local_data_input", None) is not None
@@ -216,6 +228,7 @@ class ReportingMixin:
             "base_currency": getattr(self, "base_currency", None),
             "initial_capital": getattr(self, "initial_capital", None),
             "cash_yield_annual": rate,
+            "risk_free_rate": getattr(self, "_risk_free_rate", None),
             "cash_yield_day_count": "ACT/365 Fixed",
             "cash_intervals_without_credit": no_credit,
             "financing_model": "none",

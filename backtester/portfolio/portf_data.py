@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.portfolio.instr_data import InstrumentData
 from backtester.portfolio.schemas import (
     validate_nav_series,
@@ -105,6 +106,7 @@ class PortfolioData:
     drawdown: pd.Series | None = None
     _version: int = field(default=0, repr=False)
     _skip_initial_metrics: bool = field(default=False, repr=False)
+    risk_free_rate: float | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         """
@@ -290,16 +292,13 @@ class PortfolioData:
 
         # Calculate Sharpe ratio if returns and volatility are available
         metric_returns = self.returns_for_metrics
-        if not metric_returns.isna().all() and not self.volatility.isna().all():
-            from backtester.portfolio.config import get_default_config
-
-            risk_free_rate = get_default_config().risk_free_rate_annual or 0.0
-            excess_returns = metric_returns - risk_free_rate / periods_per_year
+        self.sharpe_ratio = None
+        if len(metric_returns) >= 2:
+            rate = resolve_risk_free_rate(self.risk_free_rate)
+            excess_returns = metric_returns - rate / periods_per_year
             std_dev = excess_returns.std()
-            if std_dev > 0:  # Prevent division by zero
+            if std_dev > 0:
                 self.sharpe_ratio = excess_returns.mean() / std_dev * np.sqrt(periods_per_year)
-            else:
-                self.sharpe_ratio = None
 
     # Properties -----------------------------------------------------------------
 
@@ -516,6 +515,7 @@ class PortfolioData:
             asset_name_map=self.asset_name_map,
             trading_calendar=self.trading_calendar,
             periods_per_year=self.periods_per_year,
+            risk_free_rate=self.risk_free_rate,
             weights=weights,
             positions=self.positions,
             position_values=self.position_values,
@@ -549,6 +549,7 @@ class PortfolioData:
             asset_name_map=self.asset_name_map,
             trading_calendar=self.trading_calendar,
             periods_per_year=self.periods_per_year,
+            risk_free_rate=self.risk_free_rate,
             weights=self.weights,
             positions=positions,
             position_values=self.position_values,
@@ -582,6 +583,7 @@ class PortfolioData:
             asset_name_map=self.asset_name_map,
             trading_calendar=self.trading_calendar,
             periods_per_year=self.periods_per_year,
+            risk_free_rate=self.risk_free_rate,
             weights=self.weights,
             positions=self.positions,
             position_values=self.position_values,
@@ -816,6 +818,7 @@ class PortfolioData:
             asset_name_map=self.asset_name_map,
             trading_calendar=self.trading_calendar,
             periods_per_year=self.periods_per_year,
+            risk_free_rate=self.risk_free_rate,
             cash_buffer=self.cash_buffer,
             cash=sliced_cash,
             margin_by_instrument=sliced_margin_by_instrument,
@@ -855,6 +858,7 @@ class PortfolioDataBuilder:
         margin_used: pd.Series | None = None,
         buying_power: pd.Series | None = None,
         periods_per_year: int = 252,
+        risk_free_rate: float | None = None,
     ) -> "PortfolioData":
         return PortfolioData(
             instruments=instruments,
@@ -877,4 +881,5 @@ class PortfolioDataBuilder:
             margin_used=margin_used,
             buying_power=buying_power,
             periods_per_year=periods_per_year,
+            risk_free_rate=risk_free_rate,
         )

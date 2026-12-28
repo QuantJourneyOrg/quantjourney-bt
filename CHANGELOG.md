@@ -1,5 +1,15 @@
 # QuantJourney Backtester Changelog
 
+## 0.17.1 - 2026-12-28
+
+Development candidate. The current PyPI release is 0.16.0.
+
+- Match orders by event, order type and submission sequence. A cancellation cannot give an instrument priority on a later date.
+- Add `compute_half_weight_change()`. Keep `compute_turnover()` as a deprecated alias. Use `compute_advanced_turnover()` for trading.
+- Apply the annual risk-free rate to Sharpe calculations, including optimization and resampling. Use sample volatility for simulated paths.
+- Label overlapping test returns as `synthetic_overlap_mean`. Concatenated test windows also lack continuous position and cash accounting.
+- Record the actual margin and gross leverage limits. Default direct orders can use borrowed cash without a financing charge.
+
 ## 0.17.0 - 2026-12-28
 
 Development candidate. The current PyPI release is 0.16.0.

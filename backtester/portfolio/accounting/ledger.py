@@ -70,6 +70,7 @@ class LedgerResult:
     buying_power: pd.Series
     average_entry_price: Mapping[str, float | None] = field(default_factory=dict)
     average_entry_price_history: pd.DataFrame | None = None
+    funding_profile: Mapping[str, object] = field(default_factory=dict)
 
 
 class PortfolioLedger:

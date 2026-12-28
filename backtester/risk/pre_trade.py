@@ -74,6 +74,20 @@ class PreTradeRisk:
         self.reserve_pending_orders = bool(reserve_pending_orders)
         self.tolerance = float(tolerance)
 
+    def funding_profile(self) -> dict[str, object]:
+        """Describe configured order controls without implying a cash-only account."""
+        capped = self.max_margin_utilization is not None or self.max_gross_leverage is not None
+        return {
+            "profile": "limited" if capped else "uncapped",
+            "max_margin_utilization": self.max_margin_utilization,
+            "max_gross_leverage": self.max_gross_leverage,
+            "max_position_size": self.max_position_size,
+            "allow_short": self.allow_short,
+            "reserve_pending_orders": self.reserve_pending_orders,
+            "financing_model": "none",
+            "borrow_model": "none",
+        }
+
     @property
     def is_passthrough(self) -> bool:
         """Whether no portfolio limit can reject a finite order."""

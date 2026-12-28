@@ -354,6 +354,7 @@ def make_reporting_portfolio_data(portfolio_data, config: ReportingFrequencyConf
         asset_name_map=portfolio_data.asset_name_map,
         trading_calendar=portfolio_data.trading_calendar,
         periods_per_year=config.periods_per_year,
+        risk_free_rate=getattr(portfolio_data, "risk_free_rate", None),
         weights=weights,
         positions=positions,
         position_values=position_values,

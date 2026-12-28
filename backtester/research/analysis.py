@@ -16,6 +16,7 @@ import pandas as pd
 
 from backtester.portfolio.calc.exposures import volume_participation
 from backtester.portfolio.calc.montecarlo import MonteCarloSimulation
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.portfolio.crisis_analysis import compute_crisis_analysis, load_crisis_periods
 from backtester.walkforward.statistics.aggregation import (
     bootstrap_sharpe_ci,
@@ -324,6 +325,7 @@ def studies(
     draws: int,
     confidence: float,
     benchmark_name: str = "Eligible basket",
+    risk_free_rate: float | None = None,
 ) -> Record:
     """Compare two daily accounts on one calendar and export resampling diagnostics."""
     if (
@@ -335,6 +337,7 @@ def studies(
         )
     ):
         raise ValueError("Expected finite aligned daily inputs")
+    rf = resolve_risk_free_rate(risk_free_rate)
     diff = a - b
     te = diff.std() * math.sqrt(252)
     relative = {
@@ -363,16 +366,18 @@ def studies(
     mc = []
     for block in blocks:
         if len(a) >= block and a.std() > 0:
-            model = MonteCarloSimulation(a, n_sims=n_sims, block_size=block, seed=seed).run()
+            model = MonteCarloSimulation(
+                a, n_sims=n_sims, block_size=block, seed=seed, risk_free_rate=rf
+            ).run()
             flat_paths = int(np.sum(np.ptp(model.nav_paths, axis=1) == 0))
-            mc.append(dict(**model.summary, flat_paths=flat_paths, sharpe_risk_free_rate=0))
+            mc.append(dict(**model.summary, flat_paths=flat_paths, sharpe_risk_free_rate=rf))
             if block == 21:
                 bands = np.percentile(model.nav_paths[:, 1:], [5, 50, 95], axis=0).T
                 pd.DataFrame(bands, index=a.index, columns=["p05", "p50", "p95"]).to_csv(
                     out / "percentile_paths.csv"
                 )
     events = []
-    details = compute_crisis_analysis(a, b)["details"]
+    details = compute_crisis_analysis(a, b, risk_free_rate=rf)["details"]
     for period in load_crisis_periods():
         window = a.loc[str(period.start.date()) : str(period.end.date())]
         values = details.get(period.name)

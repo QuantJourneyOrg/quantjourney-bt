@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
+
 
 def compute_drawdowns(returns: pd.DataFrame) -> pd.DataFrame:
     nav = (1 + returns).cumprod()
@@ -25,11 +27,11 @@ def compute_max_drawdown(returns: pd.DataFrame) -> pd.Series:
 def sharpe_ratio(
     returns: pd.DataFrame,
     *,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | None = None,
     days_per_year: int = 252,
     annualize: bool = True,
 ) -> pd.Series:
-    rf_daily = risk_free_rate / float(days_per_year)
+    rf_daily = resolve_risk_free_rate(risk_free_rate) / float(days_per_year)
     excess = returns - rf_daily
     sd = excess.std()
     ratio = excess.mean() / sd.where(sd > 0)

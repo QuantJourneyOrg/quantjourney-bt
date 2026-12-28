@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.walkforward.statistics.aggregation import stationary_bootstrap_indices
 
 
@@ -65,6 +66,7 @@ class MonteCarloSimulation:
     horizon: int | None = None
     initial_nav: float = 1.0
     seed: int = field(kw_only=True)
+    risk_free_rate: float | None = field(default=None, kw_only=True)
 
     # Results (populated after .run())
     nav_paths: np.ndarray = field(default_factory=lambda: np.array([]), repr=False)
@@ -109,9 +111,11 @@ class MonteCarloSimulation:
         cagr = (final_nav / self.initial_nav) ** (1 / max(years, 1e-9)) - 1
 
         # Annualised Sharpe across paths
-        ann_mean = sim_returns.mean(axis=1) * days_per_year
-        ann_std = sim_returns.std(axis=1) * np.sqrt(days_per_year)
-        sharpe = np.where(ann_std > 0, ann_mean / ann_std, 0.0)
+        ann_mean = sim_returns.mean(axis=1) * days_per_year - resolve_risk_free_rate(
+            self.risk_free_rate
+        )
+        ann_std = sim_returns.std(axis=1, ddof=1 if T > 1 else 0) * np.sqrt(days_per_year)
+        sharpe = np.divide(ann_mean, ann_std, out=np.zeros_like(ann_mean), where=ann_std > 0)
 
         self.summary = {
             "n_sims": self.n_sims,

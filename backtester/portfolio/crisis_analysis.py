@@ -45,6 +45,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
+
 # ═══════════════════════════════════════════════════════════════════════════
 # DEFAULT CONFIG PATH (ships with the package)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -150,11 +152,15 @@ def load_crisis_periods(
 # ═══════════════════════════════════════════════════════════════════════════
 
 
-def _annualize_sharpe(returns: pd.Series) -> float:
-    """Annualized Sharpe from daily returns (assuming 0 risk-free)."""
+def _annualize_sharpe(returns: pd.Series, risk_free_rate: float | None = None) -> float:
+    """Annualized Sharpe from daily returns with an annual arithmetic hurdle."""
     if len(returns) < 2 or returns.std() == 0:
         return 0.0
-    return float(returns.mean() / returns.std() * np.sqrt(252))
+    return float(
+        (returns.mean() - resolve_risk_free_rate(risk_free_rate) / 252)
+        / returns.std()
+        * np.sqrt(252)
+    )
 
 
 def _max_drawdown(returns: pd.Series) -> float:
@@ -168,6 +174,7 @@ def _analyze_period(
     period: CrisisPeriod,
     strategy_returns: pd.Series,
     benchmark_returns: pd.Series | None,
+    risk_free_rate: float | None = None,
 ) -> CrisisPeriodResult | None:
     """Compute stats for a single crisis period."""
     # Match timezone of the returns index
@@ -202,7 +209,7 @@ def _analyze_period(
         strategy_return=strat_cum,
         strategy_vol=strat_vol,
         strategy_max_dd=_max_drawdown(strat),
-        strategy_sharpe=_annualize_sharpe(strat),
+        strategy_sharpe=_annualize_sharpe(strat, risk_free_rate),
         strategy_worst_day=float(strat.min()),
         strategy_best_day=float(strat.max()),
     )
@@ -234,6 +241,8 @@ def compute_crisis_analysis(
     benchmark_returns: pd.Series | None = None,
     config_path: str | Path | None = None,
     include_regimes: bool = False,
+    *,
+    risk_free_rate: float | None = None,
 ) -> dict[str, Any]:
     """Run full crisis/interesting-times analysis.
 
@@ -277,7 +286,7 @@ def compute_crisis_analysis(
 
     results: list[CrisisPeriodResult] = []
     for p in periods:
-        r = _analyze_period(p, returns, benchmark_returns)
+        r = _analyze_period(p, returns, benchmark_returns, risk_free_rate)
         if r is not None:
             results.append(r)
 

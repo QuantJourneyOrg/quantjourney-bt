@@ -143,6 +143,8 @@ class WalkForwardResult:
     fingerprint: str = ""
     warnings: list[str] = field(default_factory=list)
     mode: str = "slice_diagnostics"
+    oos_aggregation: str = "unspecified"
+    risk_free_rate: float | None = None
 
     # ── Derived properties ──
 
@@ -210,7 +212,9 @@ class WalkForwardResult:
             "walk_forward_top_k_rank_failure_rate": (self.walk_forward_top_k_rank_failure_rate),
             "rank_stability_available": self.rank_stability_available,
             "rank_stability_reason": self.rank_stability_reason,
-            "schema_version": "0.17.0",
+            "schema_version": "0.17.1",
+            "oos_aggregation": self.oos_aggregation,
+            "risk_free_rate": self.risk_free_rate,
             "rolling_rank_failure_rate": self.walk_forward_top_k_rank_failure_rate,
             "fingerprint": self.fingerprint,
             "mode": self.mode,
@@ -269,6 +273,8 @@ class WalkForwardResult:
         lines.append(
             f"Walk-Forward Analysis — {self.n_folds} folds ({scheme}, {train_m}m/{test_m}m)"
         )
+        lines.append(f"Aggregation: {self.oos_aggregation} (no continuous account)")
+        lines.append(f"Annual risk-free rate: {self.risk_free_rate}")
         lines.append(f"Fingerprint: {self.fingerprint[:12]}")
         lines.append(f"Mode: {self.mode}")
         if failed:

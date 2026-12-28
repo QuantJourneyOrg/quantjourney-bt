@@ -6,7 +6,7 @@ Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-The local `0.17.0` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
+The local `0.17.1` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
 Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
@@ -322,6 +322,26 @@ Use the previous 20 sessions to estimate volume and volatility for each instrume
 Repeat the simulation for each account size. Increase volatility, reduce volume and increase fees in separate runs.
 The model estimates price impact. It does not guarantee that the market can fill the order.
 
+## Check a 0.17.1 replay
+
+Keep the input order for simultaneous instructions. The engine executes opening events before intraday and closing events.
+Within an event, the existing order type priority applies first. Submission order breaks ties across all instruments.
+An order cannot use volume that an earlier fill consumed.
+
+Read `funding_profile` in the order result or run metadata. A direct order account has no default margin or gross leverage limit.
+Set `PreTradeRisk(max_margin_utilization=1.0, max_gross_leverage=1.0, allow_short=False)` for a long-only limit on both measures.
+Margin depends on the instrument contract. The simulator does not charge interest on negative cash or stock loans.
+
+Use `compute_advanced_turnover()` for trades. Use `compute_half_weight_change()` to include drift.
+The old `compute_turnover()` method returns half the absolute weight change and issues a deprecation warning.
+
+Set `risk_free_rate` as an annual fraction. An explicit zero takes precedence over `QJ_RF_RATE_ANNUAL`.
+The default is zero if neither value exists. The engine divides the rate by the number of periods per year.
+This rate affects the performance comparison. Only `cash_yield_annual` credits interest to available cash.
+
+Read `oos_aggregation` before using walk-forward results. The engine averages returns on shared dates for `synthetic_overlap_mean`.
+For `concatenated_windows`, each date occurs once. Neither calculation transfers positions or cash between windows.
+
 ## Migrate a local study from 0.16.0
 
 Keep the previous output and the exact input files. Save each new run in a separate directory.
@@ -375,6 +395,8 @@ Compare the selected rule with the fixed rule on the same dates.
 The difference from linked returns also includes the change in starting positions and subsequent compounding.
 
 ## Changelog
+
+- 2026-12-28 — Explain order priority, funding limits, drift and validation in 0.17.1 — ADR-431.
 
 - 2026-12-28 — Explain local execution, turnover and selection changes in the 0.17.0 candidate — ADR-431.
 

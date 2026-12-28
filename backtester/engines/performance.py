@@ -267,10 +267,11 @@ class StrategyPerformanceAnalysis:
                 "returns_index": self.returns.index,
                 "config": {
                     "risk_free_rate": self.config.risk_free_rate,
-                    "reporting_frequency": "daily",
+                    "reporting_frequency": "daily" if pc.trading_days == 252 else "native",
+                    "periods_per_year": pc.trading_days,
                 },
                 "edition": "open_source",
-                "metric_schema": "0.17.0",
+                "metric_schema": "0.17.1",
                 "rate_convention": "annual arithmetic / periods per year",
                 "unavailable": {
                     name: "Undefined denominator or insufficient history"

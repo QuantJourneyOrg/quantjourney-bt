@@ -12,6 +12,7 @@ Licensed under the Apache License 2.0.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -21,7 +22,7 @@ import pandas as pd
 
 from backtester.portfolio.calc import returns as calc_returns
 from backtester.portfolio.calc import risk as calc_risk
-from backtester.portfolio.config import CalcConfig, get_default_config
+from backtester.portfolio.config import CalcConfig, get_default_config, resolve_risk_free_rate
 from backtester.portfolio.instr_calc import InstrumentCalculations
 from backtester.portfolio.portf_data import PortfolioData
 
@@ -65,12 +66,17 @@ class PortfolioCalculations:
         self._portfolio_data = portfolio_data
         if config is None:
             config = get_default_config()
+            portfolio_rate = getattr(portfolio_data, "risk_free_rate", None)
+            if portfolio_rate is not None:
+                config = config.model_copy(update={"risk_free_rate_annual": portfolio_rate})
             periods_per_year = getattr(portfolio_data, "periods_per_year", None)
             if periods_per_year is not None:
                 config = config.model_copy(update={"days_per_year": max(int(periods_per_year), 1)})
         self._config = config
         self.trading_days = int(self._config.days_per_year)
-        self.risk_free_rate = float(self._config.risk_free_rate_annual or 0.0)
+        self.risk_free_rate = resolve_risk_free_rate(
+            self._config.risk_free_rate_annual, getattr(portfolio_data, "risk_free_rate", None)
+        )
 
     # Accessors --------------------------------------------------------
     @property
@@ -255,8 +261,7 @@ class PortfolioCalculations:
     def compute_sharpe_ratio(
         self, risk_free_rate: float | None = None, annualize: bool = True
     ) -> float:
-        if risk_free_rate is None:
-            risk_free_rate = self.risk_free_rate
+        risk_free_rate = resolve_risk_free_rate(risk_free_rate, self.risk_free_rate)
         sr = calc_risk.sharpe_ratio(
             self.metric_returns.to_frame(),
             risk_free_rate=risk_free_rate,
@@ -271,8 +276,7 @@ class PortfolioCalculations:
         target_return: float = 0.0,
         annualize: bool = True,
     ) -> float:
-        if risk_free_rate is None:
-            risk_free_rate = self.risk_free_rate
+        risk_free_rate = resolve_risk_free_rate(risk_free_rate, self.risk_free_rate)
         adjusted = self.metric_returns - ((risk_free_rate + target_return) / self.trading_days)
         downside = adjusted[adjusted < 0]
         if len(adjusted) == 0 or len(downside) == 0:
@@ -294,21 +298,26 @@ class PortfolioCalculations:
         df = w.to_frame() if isinstance(w, pd.Series) else w
         return df.diff().abs().sum(axis=1).fillna(0.0)
 
-    def compute_turnover(self) -> pd.Series:
-        """Institutional half-turnover from weights.
-
-        Turnover is defined as ``sum(abs(diff(weights))) / 2`` so buys and
-        sells are not double-counted.  Use ``compute_gross_weight_change`` for
-        raw gross churn.
-        """
+    def compute_half_weight_change(self) -> pd.Series:
+        """Half the absolute weight changes, including passive price drift."""
         return self.compute_gross_weight_change() / 2.0
+
+    def compute_turnover(self) -> pd.Series:
+        """Deprecated alias for half-weight change. This can include passive drift."""
+        warnings.warn(
+            "compute_turnover() measures weight changes including drift. "
+            "Use compute_half_weight_change() or compute_advanced_turnover() for trading.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.compute_half_weight_change()
 
     # Rolling ----------------------------------------------------------
     def compute_rolling_sortino(
         self, window: int = 252, risk_free_rate: float | None = None, target_return: float = 0.0
     ) -> pd.Series:
         """Use the same annual excess target and downside RMS as full-period Sortino."""
-        rate = self.risk_free_rate if risk_free_rate is None else risk_free_rate
+        rate = resolve_risk_free_rate(risk_free_rate, self.risk_free_rate)
         x = self.metric_returns - (rate + target_return) / self.trading_days
         downside = (x.clip(upper=0) ** 2).rolling(window).mean().pow(0.5)
         ratio: pd.Series = x.rolling(window).mean().div(downside.where(downside > 0)) * np.sqrt(
@@ -458,7 +467,7 @@ class PortfolioCalculations:
             "initial_build_ratio": build,
             "excluding_build_ratio": total_turnover_ratio - build,
             "annual_weight_change_pct": float(
-                self.compute_turnover().mean() * self.trading_days * 100
+                self.compute_half_weight_change().mean() * self.trading_days * 100
             )
             if self.weights is not None
             else None,

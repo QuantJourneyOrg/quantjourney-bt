@@ -67,14 +67,14 @@ class EquityFills(FillEngine):
             math.floor(adv * self.max_volume_participation * self.expected_open_volume_fraction)
         )
 
-    def process_bar(self, instrument: str, bar: Any) -> list[Any]:
+    def _match(self, instrument: str, bar: Any, *args: Any, **kwargs: Any) -> list[Any]:
         model = self.slippage
         if not isinstance(model, Impact):
-            return super().process_bar(instrument, bar)
+            return super()._match(instrument, bar, *args, **kwargs)
         prior = model.instrument
         model.instrument = instrument
         try:
-            return super().process_bar(instrument, bar)
+            return super()._match(instrument, bar, *args, **kwargs)
         finally:
             model.instrument = prior
 

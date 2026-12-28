@@ -47,6 +47,7 @@ from backtester.mixins.reporting import ReportingMixin
 from backtester.mixins.sdk_client import SDKClientMixin
 from backtester.portfolio._time import normalize_time_index_like
 from backtester.portfolio.accounting.cash_yield import annual_cash_rate
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.version import __version__ as BACKTESTER_VERSION
 
 if TYPE_CHECKING:
@@ -331,6 +332,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         strict_reporting: bool | None = None,
         strict_data_fetch: bool | None = None,
         cash_yield_annual: float = 0.0,
+        risk_free_rate: float | None = None,
         allow_partial_data: bool = False,
         **kwargs: Any,
     ) -> None:
@@ -452,6 +454,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.base_currency = base_currency
         self._return_weights: pd.DataFrame | None = None
         self.cash_yield_annual = annual_cash_rate(cash_yield_annual)
+        self._risk_free_rate = resolve_risk_free_rate(risk_free_rate)
         self.initial_capital = float(initial_capital)
         self.instruments = [s.strip().upper() for s in (instruments or [])]
         if backtest_period is None:
@@ -831,6 +834,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.portfolio_data = PortfolioData(
             instruments=self.instruments_data,
             net_asset_value=nav_series,
+            risk_free_rate=self._risk_free_rate,
             periods_per_year=infer_periods_per_year(prices_df.index),
             _skip_initial_metrics=self._lite_init,
         )

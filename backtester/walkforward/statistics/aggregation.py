@@ -13,6 +13,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.utils.logger import logger
 
 
@@ -29,29 +30,31 @@ def aggregate_oos_returns(
     """
     if not fold_oos_returns:
         empty = pd.Series(dtype=float)
+        empty.attrs["oos_aggregation"] = "empty"
         return empty, empty
 
     combined = pd.concat(fold_oos_returns)
 
     # Handle overlapping dates by averaging
-    if combined.index.duplicated().any():
+    overlap = combined.index.has_duplicates
+    if overlap:
         logger.warning(
-            "Overlapping OOS windows detected (step < test): duplicated dates are "
-            "averaged across folds. With per-fold refit this blends differently "
-            "parameterized strategies and biases the composite Sharpe upward; "
-            "prefer step_months >= test_months for a realized equity curve."
+            "Overlapping OOS windows detected. The mean return on shared dates is synthetic. "
+            "This series does not track a continuous account."
         )
         combined = combined.groupby(combined.index).mean()
 
     combined = combined.sort_index()
     nav = (1.0 + combined).cumprod()
 
+    method = "synthetic_overlap_mean" if overlap else "concatenated_windows"
+    combined.attrs["oos_aggregation"] = nav.attrs["oos_aggregation"] = method
     return combined, nav
 
 
 def compute_composite_metrics(
     oos_returns: pd.Series,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | None = None,
     trading_days: int = 252,
 ) -> dict[str, float]:
     """
@@ -73,7 +76,7 @@ def compute_composite_metrics(
     vol = oos_returns.std() * np.sqrt(trading_days)
 
     # Sharpe
-    excess = oos_returns.mean() - risk_free_rate / trading_days
+    excess = oos_returns.mean() - resolve_risk_free_rate(risk_free_rate) / trading_days
     sharpe = (excess / oos_returns.std() * np.sqrt(trading_days)) if oos_returns.std() > 0 else 0.0
 
     # Max drawdown
@@ -114,7 +117,7 @@ def bootstrap_sharpe_ci(
     *,
     n_resamples: int = 1000,
     seed: int = 42,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | None = None,
     trading_days: int = 252,
 ) -> tuple[float, float] | None:
     """
@@ -146,7 +149,7 @@ def bootstrap_sharpe_ci(
 
     rng = np.random.default_rng(seed)
     expected_block = max(1, int(round(math.sqrt(t))))
-    rfr_daily = risk_free_rate / trading_days
+    rfr_daily = resolve_risk_free_rate(risk_free_rate) / trading_days
     ann = math.sqrt(trading_days)
 
     sharpes = np.empty(n_resamples, dtype=float)

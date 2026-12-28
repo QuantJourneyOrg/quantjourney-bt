@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from backtester.portfolio.calc.attribution import compute_factor_exposures_ols
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.portfolio.rebalance import RebalancePolicy
 from backtester.research.capacity import Impact, audit, simulate
 from backtester.research.cross_sectional import _order_scores
@@ -106,7 +107,9 @@ class Quarterly:
         )
 
 
-def summary(nav: Any, fills: Any, rejected: int) -> dict[str, Any]:
+def summary(
+    nav: Any, fills: Any, rejected: int, *, risk_free_rate: float | None = None
+) -> dict[str, Any]:
     r = nav.pct_change(fill_method=None).iloc[1:]
     if not len(r) or not np.isfinite(r).all():
         raise ValueError("Invalid returns")
@@ -128,7 +131,9 @@ def summary(nav: Any, fills: Any, rejected: int) -> dict[str, Any]:
     return dict(
         total=total,
         cagr=(1 + total) ** (1 / years) - 1,
-        sharpe=r.mean() / r.std() * np.sqrt(252) if r.std() > 0 else None,
+        sharpe=(r.mean() - resolve_risk_free_rate(risk_free_rate) / 252) / r.std() * np.sqrt(252)
+        if r.std() > 0
+        else None,
         drawdown=(nav / nav.cummax() - 1).min(),
         turnover=float(one_way * 252 / len(nav)),
         fills=len(fills),
@@ -721,9 +726,16 @@ async def weight_windows(
     if len(set(settings)) != len(settings) or len(settings) < 2 or control not in settings:
         raise ValueError("Expected distinct trials including the fixed control")
 
+    risk_free_rate = None
+
     async def path(index: Any, value: Any) -> Any:
+        nonlocal risk_free_rate
         model = factory(index, value)
         await model.run_strategy()
+        rate = resolve_risk_free_rate(getattr(model.portfolio_data, "risk_free_rate", None))
+        if risk_free_rate is not None and rate != risk_free_rate:
+            raise ValueError("Inconsistent risk-free rates across trials")
+        risk_free_rate = rate
         nav = model.portfolio_data.net_asset_value
         if not nav.index.equals(index) or not np.isfinite(nav).all() or nav.min() <= 0:
             raise ValueError("Invalid weight replay")
@@ -734,7 +746,9 @@ async def weight_windows(
         if len(r) < 2 or not r.std() > 0:
             raise ValueError("Undefined training risk")
         return dict(
-            sharpe=r.mean() / r.std() * np.sqrt(252),
+            sharpe=(r.mean() - resolve_risk_free_rate(risk_free_rate) / 252)
+            / r.std()
+            * np.sqrt(252),
             drawdown=(nav / nav.cummax() - 1).min(),
             total=nav.iloc[-1] / nav.iloc[0] - 1,
         )
@@ -785,7 +799,7 @@ async def weight_windows(
     pd.DataFrame(grid_rows).to_csv(out / "grid.csv", index=False)
     panel.to_csv(out / "equity_curve.csv", index_label="date")
     return dict(
-        selection=selection(panel, str(control), out),
+        selection=selection(panel, str(control), out, risk_free_rate=risk_free_rate),
         folds=folds,
         grid=grid_rows,
         method="Independently initialized folds. No portfolio transition costs.",
@@ -842,6 +856,7 @@ def weight_diagnostics(model: Any, bars: Any, sizes: list[int], out: Path) -> di
         pd.Series(1.0, index=returns.index),
         out,
         benchmark_name="SPY",
+        risk_free_rate=getattr(model.portfolio_data, "risk_free_rate", None),
         seed=2026,
         n_sims=2000,
         blocks=(5, 21, 63),
@@ -879,7 +894,9 @@ def weight_diagnostics(model: Any, bars: Any, sizes: list[int], out: Path) -> di
     )
 
 
-def selection(panel: pd.DataFrame, control: str, out: Path) -> dict[str, Any]:
+def selection(
+    panel: pd.DataFrame, control: str, out: Path, *, risk_free_rate: float | None = None
+) -> dict[str, Any]:
     """Evaluate the registered grid on daily returns and complementary half samples."""
     from itertools import combinations
 
@@ -900,7 +917,8 @@ def selection(panel: pd.DataFrame, control: str, out: Path) -> dict[str, Any]:
     import hashlib
 
     r = r.sort_index(axis=1)
-    sr = r.mean() / r.std()
+    rate = resolve_risk_free_rate(risk_free_rate)
+    sr = (r.mean() - rate / 252) / r.std()
     if not np.isfinite(sr).all():
         raise ValueError("Undefined daily Sharpe")
     best = sr.idxmax()
@@ -920,7 +938,7 @@ def selection(panel: pd.DataFrame, control: str, out: Path) -> dict[str, Any]:
         kurtosis=float(np.asarray(selected.kurt())) + 3,
     )
     usable = len(r) - len(r) % 8
-    split_returns = r.iloc[:usable]
+    split_returns = r.iloc[:usable] - rate / 252
     blocks = np.repeat(np.arange(8), usable // 8)
     partitions = []
     # Average across tied training winners. Count ranks at or below the median as overfits.
@@ -954,6 +972,7 @@ def selection(panel: pd.DataFrame, control: str, out: Path) -> dict[str, Any]:
     matrix_hash = hashlib.sha256((out / "selection_returns.csv").read_bytes()).hexdigest()
     return dict(
         control=control,
+        risk_free_rate=rate,
         winner=best,
         psr=psr,
         dsr=dsr,
@@ -973,7 +992,9 @@ def selection(panel: pd.DataFrame, control: str, out: Path) -> dict[str, Any]:
     )
 
 
-def benchmarks(nav: pd.Series, spy: pd.Series, basket: pd.Series) -> dict[str, Any]:
+def benchmarks(
+    nav: pd.Series, spy: pd.Series, basket: pd.Series, *, risk_free_rate: float | None = None
+) -> dict[str, Any]:
     """Compare invested paths on the same calendar. Never bridge a missing close."""
     series = {"Strategy": nav, "SPY": spy, "Equal weight": basket}
     if any(
@@ -991,7 +1012,7 @@ def benchmarks(nav: pd.Series, spy: pd.Series, basket: pd.Series) -> dict[str, A
     for name in panel:
         path = panel[name]
         r = path.pct_change(fill_method=None).iloc[1:]
-        info = summary(path, [], 0)
+        info = summary(path, [], 0, risk_free_rate=risk_free_rate)
         values[name] = dict(
             total=info["total"],
             cagr=info["cagr"],
@@ -1163,7 +1184,12 @@ async def execution_study(
         info = dict(
             capital=capital,
             seconds=perf_counter() - start,
-            **summary(nav, engine.fill_history, rejected),
+            **summary(
+                nav,
+                engine.fill_history,
+                rejected,
+                risk_free_rate=getattr(model.portfolio_data, "risk_free_rate", None),
+            ),
             max_participation=max(r["participation"] for r in checked),
             commission=sum((Decimal(str(r["commission"])) for r in checked), Decimal(0)),
             impact=sum((r["impact_usd"] for r in checked), Decimal(0)),

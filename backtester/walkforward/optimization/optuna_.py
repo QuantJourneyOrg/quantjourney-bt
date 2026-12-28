@@ -47,6 +47,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.sdk.client import MissingCredentialsError
 from backtester.walkforward.optimization.result import (
     OptimizationResult,
@@ -597,6 +598,7 @@ class OptunaOptimizer:
         train_end: str,
         base_config: dict[str, Any],
         *,
+        risk_free_rate: float | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
     ) -> OptimizationResult:
@@ -645,7 +647,11 @@ class OptunaOptimizer:
             returns = nav.pct_change().dropna()
             if returns.std() == 0 or len(returns) < 2:
                 return 0.0
-            return float(returns.mean() / returns.std() * np.sqrt(252))
+            periods = max(1, int(getattr(bt.portfolio_data, "periods_per_year", 252)))
+            rate = resolve_risk_free_rate(
+                risk_free_rate, getattr(bt.portfolio_data, "risk_free_rate", None)
+            )
+            return float((returns.mean() - rate / periods) / returns.std() * np.sqrt(periods))
 
         return await asyncio.to_thread(
             self.optimize_fn,

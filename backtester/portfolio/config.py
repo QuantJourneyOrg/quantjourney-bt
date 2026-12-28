@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 
 from pydantic import BaseModel, Field
@@ -39,10 +40,7 @@ class CalcConfig(BaseModel):
             v = os.getenv(name)
             if v is None or v == "":
                 return None
-            try:
-                return float(v)
-            except Exception:
-                return None
+            return float(v)
 
         return cls(
             days_per_year=_env_int("QJ_DAYS_PER_YEAR", 252),
@@ -56,3 +54,16 @@ class CalcConfig(BaseModel):
 def get_default_config() -> CalcConfig:
     """Return a config instance resolved from environment variables."""
     return CalcConfig.from_env()
+
+
+def resolve_risk_free_rate(rate: float | None = None, portfolio_rate: float | None = None) -> float:
+    """Resolve the annual arithmetic hurdle independently of interest credited to cash."""
+    if rate is None:
+        rate = portfolio_rate
+    if rate is None:
+        rate = get_default_config().risk_free_rate_annual
+    if rate is None:
+        return 0.0
+    if isinstance(rate, bool) or not math.isfinite(rate):
+        raise ValueError("Nonfinite risk-free rate")
+    return float(rate)

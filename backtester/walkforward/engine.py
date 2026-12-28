@@ -22,8 +22,8 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.reporting_frequency import infer_periods_per_year
 from backtester.utils.logger import logger
 from backtester.walkforward.config import WalkForwardConfig
@@ -67,7 +67,7 @@ class WalkForwardEngine:
         *,
         blotter: Any = None,
         initial_capital: float = 100_000.0,
-        risk_free_rate: float = 0.0,
+        risk_free_rate: float | None = None,
         checkpoint_dir: str | None = None,
         backtester_factory: Callable[..., Any] | None = None,
         optimizer: Any = None,
@@ -76,7 +76,8 @@ class WalkForwardEngine:
         self._config = config
         self._blotter = blotter
         self._initial_capital = initial_capital
-        self._risk_free_rate = risk_free_rate
+        self._configured_rate = risk_free_rate
+        self._risk_free_rate = resolve_risk_free_rate(risk_free_rate)
         self._checkpoint_dir = checkpoint_dir
         self._backtester_factory = backtester_factory
         self._optimizer = optimizer
@@ -104,6 +105,12 @@ class WalkForwardEngine:
             WalkForwardResult with per-fold and aggregate metrics.
         """
         # 1. Extract trading dates from NAV index
+        self._risk_free_rate = resolve_risk_free_rate(
+            self._configured_rate,
+            self._base_config.get(
+                "risk_free_rate", getattr(portfolio_data, "risk_free_rate", None)
+            ),
+        )
         trading_dates = portfolio_data.net_asset_value.index.sort_values()
         if len(trading_dates) < 2:
             raise ValueError("Insufficient data for walk-forward (need >= 2 trading days)")
@@ -225,6 +232,12 @@ class WalkForwardEngine:
         This is equivalent to ``run()`` but awaits per-fold backtester refits when
         ``backtester_factory`` returns an async strategy.
         """
+        self._risk_free_rate = resolve_risk_free_rate(
+            self._configured_rate,
+            self._base_config.get(
+                "risk_free_rate", getattr(portfolio_data, "risk_free_rate", None)
+            ),
+        )
         trading_dates = portfolio_data.net_asset_value.index.sort_values()
         if len(trading_dates) < 2:
             raise ValueError("Insufficient data for walk-forward (need >= 2 trading days)")
@@ -350,17 +363,12 @@ class WalkForwardEngine:
 
         # Concatenate OOS returns
         oos_returns_list = [fr.oos_returns for fr in ok_folds if not fr.oos_returns.empty]
-        if oos_returns_list:
-            combined_index = pd.concat(oos_returns_list).index
-            if combined_index.duplicated().any():
-                # Mirror the aggregation.py log warning into the result's
-                # warnings so it survives into summary() output.
-                all_warnings.append(
-                    "Overlapping OOS windows (step < test): duplicated dates "
-                    "are averaged across folds, which can bias the composite "
-                    "Sharpe upward; prefer step_months >= test_months"
-                )
         oos_returns, oos_nav = aggregate_oos_returns(oos_returns_list)
+        aggregation = oos_returns.attrs["oos_aggregation"]
+        if aggregation == "synthetic_overlap_mean":
+            all_warnings.append(
+                "Overlapping OOS windows. Synthetic mean on shared dates. No continuous account."
+            )
 
         # Composite metrics from concatenated returns
         if oos_returns.empty:
@@ -526,6 +534,8 @@ class WalkForwardEngine:
         fp_payload = json.dumps(
             {
                 "config": self._config.to_dict(),
+                "risk_free_rate": self._risk_free_rate,
+                "oos_aggregation": aggregation,
                 "n_folds": len(fold_results),
                 "oos_sharpe": composite["sharpe"],
                 "fold_fingerprints": [fr.fingerprint for fr in fold_results],
@@ -537,6 +547,8 @@ class WalkForwardEngine:
         return WalkForwardResult(
             folds=fold_results,
             config_dict=self._config.to_dict(),
+            oos_aggregation=aggregation,
+            risk_free_rate=self._risk_free_rate,
             oos_sharpe=composite["sharpe"],
             oos_cagr=composite["cagr"],
             oos_max_dd=composite["max_dd"],

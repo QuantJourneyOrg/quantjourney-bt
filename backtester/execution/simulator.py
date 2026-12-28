@@ -164,14 +164,9 @@ class ExecutionSimulator:
 
                 opening_marks: dict[str, object] = {name: bars[name].open for name in instruments}
 
-                # Submit sequence breaks equal-priority ties independently of frame layout.
-                priority: dict[str, int] = {}
                 active = self.fill_engine.pending_orders
-                for i, pending in enumerate(active):
-                    priority.setdefault(pending.instrument, i)
-                sequence = sorted(instruments, key=lambda x: (priority.get(x, len(active)), x))
                 closing_marks = self._current_prices
-                for phase, execute in self.fill_engine.session_phases(bars, sequence, active):
+                for phase, execute in self.fill_engine.session_phases(bars, instruments, active):
                     self._risk_prices = closing_marks if phase == "close" else opening_marks
                     self._current_prices = self._risk_prices
                     for fill in execute():
@@ -211,7 +206,9 @@ class ExecutionSimulator:
             self._external_pre_submit_check = None
             self._external_pre_fill_check = None
 
-        return self.ledger.result()
+        describe = getattr(self.pre_trade_risk, "funding_profile", None)
+        profile = describe() if callable(describe) else {"profile": "unknown"}
+        return replace(self.ledger.result(), funding_profile=profile)
 
     def _pre_submit_rejection_reason(self, order: Order) -> str | None:
         if self._external_pre_submit_check is not None:

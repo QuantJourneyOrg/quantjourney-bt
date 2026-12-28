@@ -36,7 +36,6 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import replace
-from functools import partial
 
 from backtester.execution.commission import CommissionScheme, ZeroCommission
 from backtester.execution.order_types import (
@@ -135,6 +134,7 @@ class FillEngine:
         # OCO pair tracking: oco_pair_id → [order_id, order_id]
         self._oco_pairs: dict[str, list[str]] = {}
         # All orders ever submitted (for audit trail)
+        self._submission_sequence: dict[int, int] = {}
         self._order_history: list[Order] = []
         # All fills emitted by this engine (for strategy-side metadata)
         self._fill_history: list[Fill] = []
@@ -165,6 +165,7 @@ class FillEngine:
         """
         self._orders = defaultdict(list)
         self._oco_pairs = {}
+        self._submission_sequence = {}
         self._order_history = []
         self._fill_history = []
         self._last_fill_by_instrument = {}
@@ -185,6 +186,7 @@ class FillEngine:
         if order.order_type == OrderType.BRACKET:
             return self._submit_bracket(order)
 
+        self._submission_sequence[id(order)] = len(self._order_history)
         self._orders[order.instrument].append(order)
         self._order_history.append(order)
 
@@ -263,6 +265,8 @@ class FillEngine:
         sl._bracket_parent_order_id = entry.order_id  # type: ignore[attr-defined]
 
         # Submit entry immediately; TP + SL are parked until entry fills
+        for offset, leg in enumerate((entry, tp, sl)):
+            self._submission_sequence[id(leg)] = len(self._order_history) + offset
         self._orders[order.instrument].append(entry)
         self._order_history.extend([entry, tp, sl])
 
@@ -317,25 +321,19 @@ class FillEngine:
         self, bars: dict[str, BarData], instruments: list[str], active: list[Order]
     ) -> Iterator[tuple[str, Callable[[], list[Fill]]]]:
         """Freeze eligibility before the first fill. No range event can finance the open."""
-        if all(o.order_type == OrderType.MARKET for o in active):
-            for name in instruments:
-                yield self.fill_at, partial(self.process_bar, name, bars[name])
-            return
-        phases: dict[str, dict[str, set[str]]] = {"open": {}, "range": {}, "close": {}}
+        phases: dict[str, list[Order]] = {"open": [], "range": [], "close": []}
         for order in active:
             if order.instrument in bars:
-                key = self._phase(order, bars[order.instrument])
-                phases[key].setdefault(order.instrument, set()).add(order.order_id)
+                phases[self._phase(order, bars[order.instrument])].append(order)
         consumed: dict[str, float] = defaultdict(float)
         for phase, group in phases.items():
-            for name in instruments:
-                if name not in group:
-                    continue
+            # Stable ties preserve submission order even for A, B, A.
+            for order in sorted(group, key=lambda o: _ORDER_PRIORITY.get(o.order_type, 99)):
 
                 def execute(
-                    name: str = name, phase: str = phase, ids: set[str] = group[name]
+                    name: str = order.instrument, phase: str = phase, eligible: Order = order
                 ) -> list[Fill]:
-                    matches = self._match(name, bars[name], ids, phase, consumed[name])
+                    matches = self._match(name, bars[name], eligible, phase, consumed[name])
                     consumed[name] += sum(f.quantity for f in matches)
                     return matches
 
@@ -353,7 +351,7 @@ class FillEngine:
         self,
         instrument: str,
         bar: BarData,
-        ids: set[str] | None = None,
+        eligible: Order | None = None,
         phase: str | None = None,
         consumed: float = 0.0,
     ) -> list[Fill]:
@@ -374,8 +372,14 @@ class FillEngine:
         slippage_bar = self._slippage_reference_bar(bar, previous_bar, early=early)
 
         # Process in priority: stops → limits → markets
-        for order in sorted(orders, key=lambda o: _ORDER_PRIORITY.get(o.order_type, 99)):
-            if not order.is_active or (ids is not None and order.order_id not in ids):
+        for order in sorted(
+            orders,
+            key=lambda o: (
+                _ORDER_PRIORITY.get(o.order_type, 99),
+                self._submission_sequence[id(o)],
+            ),
+        ):
+            if not order.is_active or (eligible is not None and order is not eligible):
                 continue
 
             if self._expire_before_bar(order, bar):
@@ -1014,7 +1018,9 @@ class FillEngine:
     @property
     def pending_orders(self) -> list[Order]:
         """All active pending orders across all instruments."""
-        return [o for orders in self._orders.values() for o in orders if o.is_active]
+        # Prior activity in a symbol must not grant priority to a later submission.
+        active = [o for orders in self._orders.values() for o in orders if o.is_active]
+        return sorted(active, key=lambda o: self._submission_sequence[id(o)])
 
     @property
     def order_history(self) -> list[Order]:

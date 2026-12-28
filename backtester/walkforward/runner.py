@@ -24,6 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.reporting_frequency import infer_periods_per_year
 from backtester.sdk.client import MissingCredentialsError
 from backtester.utils.logger import logger
@@ -56,7 +57,7 @@ class FoldRunner:
         *,
         blotter: Any = None,
         initial_capital: float = 100_000.0,
-        risk_free_rate: float = 0.0,
+        risk_free_rate: float | None = None,
         backtester_factory: Callable[..., Any] | None = None,
         optimizer: Any = None,
         base_config: dict[str, Any] | None = None,
@@ -67,7 +68,9 @@ class FoldRunner:
         self._portfolio_data = portfolio_data
         self._blotter = blotter
         self._initial_capital = initial_capital
-        self._risk_free_rate = risk_free_rate
+        self._risk_free_rate = resolve_risk_free_rate(
+            risk_free_rate, getattr(portfolio_data, "risk_free_rate", None)
+        )
         self._backtester_factory = backtester_factory
         self._optimizer = optimizer
         self._base_config = dict(base_config or {})
@@ -438,6 +441,12 @@ class FoldRunner:
             "turnover_ann": float(turnover_ann),
         }
 
+    def _optimizer_rate(self) -> dict[str, float]:
+        # Preserve the existing four-argument custom optimizer contract.
+        if "risk_free_rate" in inspect.signature(self._optimizer.optimize).parameters:
+            return {"risk_free_rate": self._risk_free_rate}
+        return {}
+
     def _run_fold_refit(self) -> tuple[Any, dict[str, Any]]:
         opt_meta: dict[str, Any] = {}
         best_params: dict[str, Any] = {}
@@ -449,6 +458,7 @@ class FoldRunner:
                     self._fold.train_start.strftime("%Y-%m-%d"),
                     self._fold.effective_is_end.strftime("%Y-%m-%d"),
                     self._base_config,
+                    **self._optimizer_rate(),
                 )
             )
             best_params = dict(getattr(opt_result, "best_params", {}) or {})
@@ -479,6 +489,7 @@ class FoldRunner:
                 self._fold.train_start.strftime("%Y-%m-%d"),
                 self._fold.effective_is_end.strftime("%Y-%m-%d"),
                 self._base_config,
+                **self._optimizer_rate(),
             )
             if inspect.isawaitable(opt_result_or_awaitable):
                 opt_result = await opt_result_or_awaitable

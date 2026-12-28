@@ -53,6 +53,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.utils.logger import logger
 from backtester.validation.permutation import permute_bars, resample_weight_rows
 
@@ -121,12 +122,13 @@ class MCPTConfig:
         "circular_shift"
     )
     block_size: int | None = None
-    risk_free_rate: float = 0.0
+    risk_free_rate: float = field(default_factory=resolve_risk_free_rate)
     seed: int = field(kw_only=True)
     store_null_paths: int = 100
 
     def __post_init__(self) -> None:
         _check_seed(self.seed)
+        resolve_risk_free_rate(self.risk_free_rate)
         if self.mode not in ("signal_timing", "bar_permutation", "training_process"):
             raise ValueError(
                 "mode must be 'signal_timing', 'bar_permutation' or 'training_process'"

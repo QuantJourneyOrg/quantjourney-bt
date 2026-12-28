@@ -48,6 +48,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.utils.logger import logger
 from backtester.walkforward.statistics.aggregation import (
     stationary_bootstrap_indices as _stationary_bootstrap_indices,
@@ -67,7 +68,7 @@ def romano_wolf_stepdown(
     n_resamples: int = 1000,
     seed: int,
     expected_block: int | None = None,
-    risk_free_rate: float = 0.0,
+    risk_free_rate: float | None = None,
     periods_per_year: int = 252,
 ) -> pd.DataFrame:
     """
@@ -124,7 +125,7 @@ def romano_wolf_stepdown(
     if n_resamples < 100:
         raise ValueError("n_resamples must be >= 100 for a usable p-value")
 
-    rf_per_period = risk_free_rate / float(periods_per_year)
+    rf_per_period = resolve_risk_free_rate(risk_free_rate) / float(periods_per_year)
 
     def _stat(sample: np.ndarray) -> np.ndarray:
         """Per-column statistic of a T×K sample."""
