@@ -129,6 +129,8 @@ For the other notebooks, use the Kaggle link or import the downloaded notebook i
 - **[QuantJourney Blog](https://quantjourney.substack.com/?utm_source=github&utm_medium=readme&utm_campaign=quantjourney_bt)** — 300+ articles on quantitative finance, systematic strategies, and backtesting. **Subscribe for new research and code.**
 - **[Quant Videos](https://www.youtube.com/@QuantJourneywithCode?utm_source=github&utm_medium=readme&utm_campaign=quantjourney_bt)** — Trading strategies, Python implementations, and code walkthroughs on YouTube.
 
+[Subscribe to the monthly Backtester newsletter](https://backtester.quantjourney.cloud/#newsletter-form-hero) for new Python strategies, research and release notes.
+
 <a id="install"></a>
 
 ## Installation
