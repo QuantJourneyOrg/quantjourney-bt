@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, exposures, turnover
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Exposure, turnover and volume participation analytics
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The module measures how much a book held, how much it traded, and what share of the market's volume its trades needed.
 It lives in `backtester/portfolio/calc/exposures.py` and works on the positions of a finished run.
 
@@ -116,7 +116,15 @@ Here `q` is units, `p` is price, `V` is session volume and `cap` is market capit
 - [`test_exposures.py`](../tests/test_exposures.py): hand-computed values for alignment, signs, traded value, the first row, the flag, the MultiIndex filter and the participation helpers.
 - [Guide](../docs/exposures-turnover.md): usage and requirements. Results on real data are in its section "Sandbox results".
 
+## Related engine examples
+
+- [Check target weights and order limits](risk-management.md)
+- [Separate a rebalance decision from its fill](rebalancing.md)
+- [Combine strategy accounts in one book](strategy-book.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
 
 - 2026-12-05 — Add the exposure, turnover and volume participation description — owner request; research toolkit addition, unreleased.
 

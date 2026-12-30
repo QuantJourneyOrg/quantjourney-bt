@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, crisis-analysis, risk
 Created: 2026-12-05
-Updated: 2026-12-12
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Crisis-period analysis: usage and design
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The module measures a strategy, and optionally a benchmark, inside named market crisis windows.
 It lives in `backtester/portfolio/crisis_analysis.py` and reads its windows from a JSON period table.
 
@@ -128,6 +128,8 @@ Returns, volatility, drawdowns, worst and best days, and excess returns are deci
 - Guide and real-data results: [`docs/crisis-analysis.md`](../docs/crisis-analysis.md), section "Sandbox results"
 
 ## Changelog
+
+- 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 
 - 2026-12-12 — Require matching sessions for benchmark comparisons. — ADR-431.
 

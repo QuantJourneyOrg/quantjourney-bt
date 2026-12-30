@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, parameter-robustness, walk-forward
 Created: 2026-12-05
-Updated: 2026-12-12
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Parameter robustness: in-sample and out-of-sample parameter topology
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 This feature compares the scores of one parameter grid on an in-sample window and on a later out-of-sample window.
 It tells whether the best in-sample setting and its neighbours keep their rank in the later window.
 The record types are in `backtester.research`. The statistics are in `backtester.walkforward.statistics`.
@@ -132,7 +132,13 @@ median_retention      = median(OOS_c / IS_c) over cells with IS_c > retention_mi
 - Tests: [`../tests/test_parameter_topology.py`](../tests/test_parameter_topology.py)
 - Guide and real-data results: [`../docs/parameter-robustness.md`](../docs/parameter-robustness.md), section "Sandbox results"
 
+## Related engine examples
+
+- [Interpret chronological walk-forward results](walk-forward-validation.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
 
 - 2026-12-12 — Check trial identities and explain the sign of a drawdown. — ADR-431.
 

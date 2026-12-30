@@ -1,12 +1,13 @@
 Tags: backtester, research-toolkit, multiple-testing
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
-# Romano–Wolf stepdown for a family of strategy variants
+# Multiple testing and strategy selection
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+Use [selection diagnostics](#selection-diagnostics) for Sharpe statistics and overfitting.
+Use the Romano–Wolf method below for adjusted p-values.
 The function `romano_wolf_stepdown` gives a corrected p-value for each strategy variant in a family.
 It is in `backtester/validation/multiple_testing.py` and is exported by `backtester.validation`.
 
@@ -96,7 +97,98 @@ A `DataFrame` indexed by the variant names and sorted by the observed statistic,
 - [Tests](../tests/test_multiple_testing.py): noise family, one real variant, identical columns, zero variance, determinism, monotonic p-values and input checks.
 - [Research guide](../docs/multiple-testing.md): usage notes and the results on a local price file (section "Sandbox results").
 
+## Selection diagnostics
+
+Since 0.18.0, [selection](../backtester/research/validation.py) counts distinct paths on the dates that enter the partitions.
+Use it to check a parameter search within one strategy. Use [CPCV](combinatorial-validation.md) to reconstruct alternative test paths.
+These functions take different inputs.
+
+Pass `selection(panel, control, out, risk_free_rate=...)` a table of positive, finite daily net asset values (NAV).
+Use at least 17 aligned observations and two uniquely named columns. Include the fixed control.
+Use increasing unique dates. Supply an existing output directory for each run. The two CSV files use fixed names.
+Use an explicit annual rate for reproducibility. Daily Sharpe equals (mean return − annual rate / 252) divided by sample standard deviation.
+A constant full-sample series stops the calculation.
+
+### Interpret the three statistics
+
+- **Probabilistic Sharpe ratio (PSR)** compares the fixed control's daily Sharpe with zero.
+- **Deflated Sharpe ratio (DSR)** compares the best full-sample Sharpe with a threshold for multiple trials.
+  The threshold uses the population spread of trial Sharpes and the expected maximum across the supplied trial count.
+  All columns count, including duplicates. This correction excludes searches outside the panel.
+- **Probability of backtest overfitting (PBO)** measures how often training winners rank at or below the test median.
+  A winner can have a positive return and still rank poorly against its peers.
+
+For daily Sharpe S, threshold B and T returns, PSR is the standard normal cumulative probability at
+`(S − B) × sqrt(T − 1) / sqrt(1 − skewness × S + (raw kurtosis − 1) × S² / 4)`.
+The Sharpe helper uses the normal-return denominator if the variance expression is nonpositive.
+DSR uses the winner's moments and the corrected threshold. Zero spread gives no extra penalty.
+See the [threshold implementation](../backtester/walkforward/statistics/deflated_sharpe.py).
+
+### Read the partition results
+
+The engine drops up to seven trailing returns to form eight equal consecutive blocks.
+It selects four training blocks in each of 70 combinations. The other four form the test sample.
+Full-sample Sharpe statistics and `selection_returns.csv` retain the tail.
+Only the partition sample determines `unique_paths` and `duplicates`.
+
+The engine rounds each half's scores to 12 decimal places. Both halves need finite scores and more than one score value.
+Each training winner gets its average test rank divided by the number of columns plus one.
+Higher scores receive higher ranks. Average the failure indicators across tied winners, then across valid partitions.
+
+| Field | Interpretation |
+|---|---|
+| `pbo` | Raw diagnostic with rank ≤ 0.5. Missing if no partition is valid. |
+| `strict_pbo_diagnostic` | Same calculation with rank < 0.5. The difference measures median ties. |
+| `headline_pbo` | Report only with at least ten distinct paths and all 70 valid partitions. Otherwise return `None`. |
+| `valid`, `omitted_tail`, `duplicates` | Evidence for the reporting decision |
+| `matrix_sha256` | Digest of the exported daily return CSV |
+
+For three columns, the middle rank is 2 / (3 + 1) = 0.5. It counts only under the inclusive rule.
+A withheld headline means insufficient evidence. Do not display it as zero.
+
+### Inspect a small search
+
+Run from the repository root with the bundled price fixture.
+The example compares lagged filters with no costs. It illustrates the evidence threshold.
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import pandas as pd
+from backtester.research.validation import selection
+
+bars = pd.read_csv("tests/fixtures/observations/prices_two_years.csv", parse_dates=["date"])
+price = bars.loc[bars.symbol == "AAPL"].set_index("date").close
+daily = price.pct_change(fill_method=None)
+returns = pd.DataFrame({
+    str(n): daily * (price > price.rolling(n).mean()).shift(1).astype(float)
+    for n in (5, 20)
+}).iloc[20:]
+nav = (1 + returns).cumprod()
+with TemporaryDirectory() as folder:
+    out = Path(folder)
+    stats = selection(nav, "5", out, risk_free_rate=0.0)
+    assert stats["trials"] == 2 and stats["headline_pbo"] is None
+    assert len(pd.read_csv(out / "selection.csv")) == 70
+    print(stats["unique_paths"], stats["valid"], stats["omitted_tail"])
+```
+
+The first NAV is the starting observation. The engine computes returns between rows.
+The fixture prints `2 70 5`. Two paths enter 70 valid partitions. The calculation excludes five final returns.
+Inspect `selection.csv` for training winners, ranks and both failure measures.
+The [tail regression case](../tests/unit/test_research_audit.py) starts with 82 NAV rows.
+Of 81 returns, 80 enter the partitions. Two columns differ only on the last row.
+Ten columns therefore produce nine distinct paths and no headline PBO.
+
+## Related engine examples
+
+- [Check performance ratios and turnover](performance-metrics.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
+
+- 2026-12-30 — Describe selection diagnostics and limits — ff3841f.
 
 - 2026-12-05 — Add the Romano–Wolf stepdown description — owner request; research toolkit addition, unreleased.
 

@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, trade-analytics, excursions
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # FIFO round trips with trade excursions (MAE and MFE)
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 `RoundTripAnalyzer` matches the fills of a blotter into first-in, first-out (FIFO) round trips.
 It reports the profit, cost, holding time and price excursions of each round trip, and summary statistics for the run.
 It lives in `backtester/portfolio/calc/round_trips.py`.
@@ -141,7 +141,14 @@ A win is a round trip with `pnl_net > 0`. A round trip with `pnl_net <= 0` count
 - [Tests](../tests/test_round_trips.py): matching, costs, summaries, both fill timings, slipped fills, same-time fills and the order engine's blotter.
 - [Usage guide](../docs/round-trips.md): the section "Sandbox results" has the results on real prices.
 
+## Related engine examples
+
+- [Reconcile an equity account](portfolio-accounting.md)
+- [Separate execution price and cash fees](transaction-costs.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
 
 - 2026-12-05 — Add the FIFO round trips and trade excursions description — owner request; research toolkit addition, unreleased.
 

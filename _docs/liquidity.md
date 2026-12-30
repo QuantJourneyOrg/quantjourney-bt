@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, liquidity
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Liquidity measures for each holding
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The module measures how easily a stock trades, from daily data: the Amihud illiquidity, the average daily range and the share of zero-return days.
 It lives in `backtester/portfolio/calc/liquidity.py`. Each function takes daily series for one instrument and returns one number.
 
@@ -101,7 +101,13 @@ bp per 100 million = ILLIQ * 1e4 * 1e8 = ILLIQ * 1e12   (with VOL in dollars)
 - [`test_liquidity.py`](../tests/test_liquidity.py): hand-computed values for the zero-volume rule, the unit of the volume measure, date alignment, `None` and NaN cases, and the summary.
 - [Guide](../docs/liquidity.md): usage and requirements. Results on real data are in its section "Sandbox results".
 
+## Related engine examples
+
+- [Estimate the cost and feasibility of a trade](market-impact.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
 
 - 2026-12-05 — Add the liquidity measures description — owner request; research toolkit addition, unreleased.
 

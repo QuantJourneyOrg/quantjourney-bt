@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, stress-testing, scenarios
 Created: 2026-12-05
-Updated: 2026-12-12
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Historical stress windows and return shocks
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The scenario functions answer one question: what would a past market window or a chosen return shock do to a set of positions?
 They compound the returns of each column over a date window, with or without a shock.
 The functions are in `backtester/portfolio/calc/scenario.py`.
@@ -119,6 +119,8 @@ Errors:
 - [Guide](../docs/stress-scenarios.md): usage and the real-data results in the section "Sandbox results".
 
 ## Changelog
+
+- 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 
 - 2026-12-12 — Distinguish daily additive shocks from a one-day shock. — ADR-431.
 

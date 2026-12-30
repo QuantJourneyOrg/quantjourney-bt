@@ -1,12 +1,12 @@
 Tags: backtester, fundamentals, research, cross-sectional, FMP, EODHD
 Created: 2026-12-24
-Updated: 2026-12-28
+Updated: 2026-12-30
 ADRs: ADR-431 (proposed execution and data constraints)
 Repos: quantjourney-bt
 
 # Rank companies with quarterly reports
 
-Use version 0.16.0 to compare companies on the same decision date.
+Use version 0.16.0 or later to compare companies on the same decision date.
 Each example runs an independent equal-weight reference. The number of selected stocks depends on the rule.
 Both portfolios use the same eligible companies, costs and execution rules.
 
@@ -309,6 +309,7 @@ Use these columns in the membership DataFrame.
 
 | Column | Rule at a session label t, midnight UTC |
 |---|---|
+| `asset_id` | Stable security identifier in the price grid |
 | `effective_from` | Start on this date, inclusive |
 | `effective_to` | Exclude this date and all later dates, or leave empty for an open interval |
 | `knowledge_from` | Use only a version that you received strictly before t |
@@ -406,7 +407,9 @@ Supply the random seed and sample counts for each comparison.
 
 ## Check selection risk
 
-Use daily returns and a zero cash rate. The probabilistic Sharpe ratio tests the fixed rule against zero.
+Use daily returns. The cash rate determines the return on cash. The risk-free rate sets the baseline for excess returns.
+Check `QJ_RF_RATE_ANNUAL` and the rate passed to [selection diagnostics](multiple-testing.md#selection-diagnostics).
+The probabilistic Sharpe ratio tests the fixed rule against a Sharpe ratio of zero.
 The deflated Sharpe ratio adjusts the winning rule for selection. It uses the full trial count, including correlated trials.
 The two tests use daily skewness and raw kurtosis.
 
@@ -416,7 +419,45 @@ Count a test rank at or below the median as an overfit. Exclude partitions with 
 The fraction of overfits estimates the probability of backtest overfitting. This test uses existing paths. It does not refit a live strategy.
 See `validation/selection.csv` for the individual partitions. Use the walk-forward results for chronological tests.
 
+## Membership at execution
+
+From 0.19.0, pass the versioned history to `EquityEvents("raw", membership=history)` for daily equity orders.
+Apply the same [membership mask](../backtester/research/cross_sectional.py) before ranking candidates.
+The simulator checks the proposed position at fill time. It cannot remove a selection bias introduced earlier.
+
+At session t the effective interval is `effective_from ≤ t < effective_to`.
+The knowledge interval is `knowledge_from < t ≤ knowledge_to`. Empty end dates leave the intervals open.
+Each asset must match the price universe. Overlapping active rows for one asset raise an error.
+
+When membership lapses, an existing position can shrink or close. It cannot increase or cross zero into the opposite side.
+An order rejected for membership does not retry on admission.
+An order can remain pending if the price is missing or the available volume is zero.
+Membership alone never pays terminal proceeds.
+Use a [delisting action](corporate-actions.md#reconcile-a-delisting) when a security settles.
+
+Run this example from the source checkout with development dependencies.
+The [membership test](../tests/unit/test_corporate_actions.py) uses a five-session calendar.
+
+```python
+import pandas as pd
+from backtester.portfolio.corporate_actions import EquityEvents
+from tests.unit.test_corporate_actions import dates, replay
+
+history = pd.DataFrame([dict(
+    asset_id="AAPL", effective_from=dates[0], effective_to=None,
+    knowledge_from=dates[2], knowledge_to=None,
+)])
+sim, result = replay(EquityEvents("raw", membership=history), {0: 2, 2: 2}, [10] * 5)
+assert result.positions.AAPL.tolist() == [0, 0, 0, 2, 2]
+```
+
+The first order reaches the open before the record is available.
+The second reaches the fourth session, after the strict receipt cutoff. It buys two shares.
+This test checks admission. It provides no historical constituent data.
+
 ## Changelog
+
+- 2026-12-30 — Explain order membership and settlement — 6709812.
 
 - 2026-12-28 — Check selection risk. ADR-431.
 

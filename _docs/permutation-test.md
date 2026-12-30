@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, validation, permutation-test
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Monte Carlo permutation test of a strategy or a search
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 A Monte Carlo permutation test (MCPT) scores a strategy on many permuted copies of its data, then ranks the real
 score among the permuted scores. A permutation changes the time order of the data: it keeps some properties of the
 data and destroys others. The code is in `backtester/validation/mcpt.py` and `backtester/validation/permutation.py`.
@@ -185,6 +185,8 @@ Errors:
 - [Permutation test guide](../docs/permutation-test.md): results on real data are in "Sandbox results".
 
 ## Changelog
+
+- 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 
 - 2026-12-05 — Add the Monte Carlo permutation test description — owner request; research toolkit addition, unreleased.
 - 2026-12-05 — Correct the price-gap note: `run_portfolio` drops a gap row only when the instrument is held, and `run_bars` raises for a gap — a probe found the first wording wrong; unreleased.

@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, bootstrap, path-risk
 Created: 2026-12-05
-Updated: 2026-12-12
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Block-bootstrap Monte Carlo simulation of a return path
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 A backtest gives one path: the period returns in the order in which they happened. `MonteCarloSimulation`
 resamples those returns into many paths and reports ranges for the final value, total return, CAGR, Sharpe
 ratio and maximum drawdown. It is in `backtester/portfolio/calc/montecarlo.py`.
@@ -132,6 +132,8 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 - [Guide](../docs/monte-carlo-bootstrap.md): usage and the results on real prices (section "Sandbox results").
 
 ## Changelog
+
+- 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 
 - 2026-12-12 — Explain ties and the expected daily return. — ADR-431.
 

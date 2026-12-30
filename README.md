@@ -481,6 +481,42 @@ it gives the package a quick install/import/report safety check before release.
 
 ## Documentation
 
+### Engine examples
+
+Run each Python example from the repository root with the development dependencies installed.
+The examples use test fixtures or illustrative inputs. They do not report investment performance.
+
+| Area | Task |
+|---|---|
+| Orders | [Trace an order from decision to settlement](_docs/order-execution.md) |
+| Risk | [Check target weights and order limits](_docs/risk-management.md) |
+| Accounting | [Reconcile an equity account](_docs/portfolio-accounting.md) |
+| Validation | [Interpret chronological walk-forward results](_docs/walk-forward-validation.md) |
+| Liquidity | [Estimate the cost and feasibility of a trade](_docs/market-impact.md) |
+| Rebalancing | [Separate a rebalance decision from its fill](_docs/rebalancing.md) |
+| Costs | [Separate execution price and cash fees](_docs/transaction-costs.md) |
+| Portfolios | [Combine strategy accounts in one book](_docs/strategy-book.md) |
+| Contracts | [Convert instrument quantities to exposure](_docs/contract-specifications.md) |
+| Metrics | [Check performance ratios and turnover](_docs/performance-metrics.md) |
+| Reports | [Choose a report frequency and save evidence](_docs/reporting.md) |
+| Data | [Check the input calendar and price basis](_docs/data-validation.md) |
+
+### Research and daily equity accounts
+
+| Task | Guide | Available from |
+|---|---|---|
+| Compare alternative test periods | [Combinatorial purged cross-validation](_docs/combinatorial-validation.md) | 0.18.0 |
+| Interpret selection risk and withheld PBO | [PSR, DSR and PBO](_docs/multiple-testing.md#selection-diagnostics) | 0.18.0 diagnostics |
+| Record successful, failed and rejected trials | [Experiment registry](_docs/experiment-registry.md) | 0.18.0 |
+| Verify a saved snapshot | [Audit chain and checkpoints](_docs/research-audit.md) | 0.18.0 |
+| Reconcile shares, dividends and delistings | [Corporate actions](_docs/corporate-actions.md) | 0.19.0 |
+| Check eligibility before a fill | [Historical membership](_docs/cross-sectional.md#membership-at-execution) | 0.19.0 |
+| Calculate interest and borrow fees | [Financing](_docs/financing.md) | 0.20.0 |
+| Trace forced exits and open balances | [Maintenance margin](_docs/margin-liquidation.md) | 0.20.0 |
+
+Run the fixture examples from a source checkout with development dependencies.
+The accounting examples use the daily Python order simulator.
+
 - [Quarterly fundamentals and cross-sectional research](_docs/cross-sectional.md) - W42–W50, FMP and EODHD capture, input columns and timing.
 - [Local data guide](_docs/local-csv.md) - CSV, Parquet, DataFrame, Yahoo downloads and local reports.
 - [Romano–Wolf stepdown](_docs/multiple-testing.md) - family-corrected p-values for many strategy variants.

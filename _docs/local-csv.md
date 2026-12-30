@@ -401,6 +401,10 @@ The difference from linked returns also includes the change in starting position
 
 ## Raw equity order accounts
 
+Start with the [daily simulator example](financing.md#connect-a-daily-order-account).
+Check [corporate actions](corporate-actions.md) and [historical membership](cross-sectional.md#membership-at-execution) before the run.
+After the run, check [maintenance exits](margin-liquidation.md) for positions that remain open.
+
 Pass raw daily open, high, low and close prices directly to `ExecutionSimulator.run`.
 Use unique midnight UTC dates. Set `equity_events=EquityEvents("raw", actions, membership)` on the simulator.
 Import `Action` and `EquityEvents` from `backtester.portfolio.corporate_actions`.
@@ -423,7 +427,17 @@ Inspect action_book.history and funding_book.history on the simulator for event 
 The model excludes stock availability, recalls, tax and broker tiers. Legacy ledger outputs use floating point.
 These options apply only to the daily order simulator. They do not change weight research or the command line.
 
+## Related engine examples
+
+- [Trace an order from decision to settlement](order-execution.md)
+- [Convert instrument quantities to exposure](contract-specifications.md)
+- [Choose a report frequency and save evidence](reporting.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
+
+- 2026-12-30 — Link the daily simulator example and account checks — ADR-431.
 
 - 2026-12-30 — Document optional raw equity events and financing — ADR-431.
 

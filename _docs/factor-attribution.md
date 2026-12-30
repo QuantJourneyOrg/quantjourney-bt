@@ -1,12 +1,12 @@
 Tags: backtester, research-toolkit, factor-attribution, regression
 Created: 2026-12-05
-Updated: 2026-12-05
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Factor regression and factor contributions
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The factor attribution functions measure how strongly a return series moves with a set of factor return series.
 They also split each period's return into an intercept, one contribution per factor and a residual.
 The functions are in `backtester/portfolio/calc/attribution.py`.
@@ -116,6 +116,8 @@ Errors:
 - [Guide](../docs/factor-attribution.md): usage and the real-data results in the section "Sandbox results".
 
 ## Changelog
+
+- 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 
 - 2026-12-05 — Add the factor attribution description — owner request; research toolkit addition, unreleased.
 

@@ -1,12 +1,12 @@
 Tags: backtester, observations, local-data
 Created: 2026-11-04
-Updated: 2026-12-24
+Updated: 2026-12-30
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
 # Saved observations: usage and design
 
-Status: implemented in the source checkout. This addition is not a tagged package release.
+The 0.20.0 source distribution includes this guide.
 The optional `backtester.observations` module handles availability, freshness and provenance.
 Use `ObservationBacktester` for one instrument. For multiple companies, use [FundamentalBacktester](cross-sectional.md).
 Both use weight mode. The quarterly extension builds one observation history per company.
@@ -270,7 +270,13 @@ Decimals use strings to retain precision. Synthetic inputs are labelled in repor
 The extension requires strict data fetching and strict reporting. Fetch errors retain their original cause. Explicit `strict_reporting=False` is rejected; environment relaxation does not disable it.
 Metadata failures stop the run. A strategy must call `observations_at`; evidence resets on each new run.
 
+## Related engine examples
+
+- [Check the input calendar and price basis](data-validation.md)
+
 ## Changelog
+
+- 2026-12-30 — Link the related engine examples — ADR-431.
 
 - 2026-12-24 — Document multi-company fiscal versions and the W26 boundary — ADR-431.
 
