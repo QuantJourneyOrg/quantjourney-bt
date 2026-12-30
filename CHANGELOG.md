@@ -1,5 +1,9 @@
 # QuantJourney Backtester Changelog
 
+## 0.19.0 - 2026-12-30
+
+- Replay explicit splits, ex-date dividend claims, payments and terminal proceeds on raw daily equity bars. Restrict new positions to historical members when supplied.
+
 ## 0.18.0 - 2026-12-30
 
 - Add a standalone combinatorial purged cross-validation evaluator. It accepts split-specific fits or selects among fixed return series. The chronological walk-forward engine remains separate.

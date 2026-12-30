@@ -49,6 +49,7 @@ both backtester/portfolio/calc/returns.py
 both backtester/portfolio/calc/risk.py
 both backtester/portfolio/calc/rolling_stats.py
 both backtester/portfolio/config.py
+both backtester/portfolio/corporate_actions.py
 both backtester/portfolio/instr_calc.py
 both backtester/portfolio/instr_data.py
 both backtester/portfolio/instrument_plots.py

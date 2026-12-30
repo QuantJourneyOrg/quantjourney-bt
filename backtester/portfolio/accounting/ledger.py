@@ -71,6 +71,7 @@ class LedgerResult:
     average_entry_price: Mapping[str, float | None] = field(default_factory=dict)
     average_entry_price_history: pd.DataFrame | None = None
     funding_profile: Mapping[str, object] = field(default_factory=dict)
+    receivables: pd.Series | None = None
 
 
 class PortfolioLedger:
@@ -127,6 +128,8 @@ class PortfolioLedger:
         self._dates = []
         self._nav_rows = []
         self._cash_rows = []
+        self.receivable = 0.0
+        self._receivables: list[float] = []
         self._position_rows = []
         self._position_value_rows = []
         self._exposure_value_rows = []
@@ -283,7 +286,7 @@ class PortfolioLedger:
             value = self.signed_position_value(instrument, quantity, price)
             position_values[instrument] = value
             total_position_value += value
-        nav = float(self.cash + total_position_value)
+        nav = float(self.cash + total_position_value + self.receivable)
         self._last_nav = nav
         return nav, position_values
 
@@ -352,6 +355,7 @@ class PortfolioLedger:
         margin = self.margin_by_instrument(prices)
         current_nav = self._last_nav if nav is None else float(nav)
         margin_used = float(sum(margin.values()))
+        current_nav -= max(0.0, self.receivable)
         return PortfolioSnapshot(
             cash=float(self.cash),
             nav=current_nav,
@@ -370,6 +374,7 @@ class PortfolioLedger:
         prices: Mapping[str, object],
     ) -> None:
         """Append one end-of-bar accounting snapshot."""
+        self._receivables.append(self.receivable)
         margin = self.margin_by_instrument(prices)
         exposure_values = self.exposure_values(prices)
         if self._history_index is not None:
@@ -477,13 +482,15 @@ class PortfolioLedger:
                 self._margin_rows, index=index, columns=self.instruments, dtype=float
             ).fillna(0.0)
         margin_used = margin_by_instrument.sum(axis=1).rename("margin_used")
-        buying_power = (nav - margin_used).rename("buying_power")
+        receivables = pd.Series(self._receivables, index=index, dtype=float, name="receivables")
+        buying_power = (nav - margin_used - receivables.clip(lower=0)).rename("buying_power")
         book_weights = weights_from_position_values(position_values, nav)
         exposure_weights = weights_from_position_values(exposure_values, nav)
         returns = nav.pct_change().fillna(0.0).rename("returns")
 
-        _assert_accounting_identity(nav, cash, position_values)
+        _assert_accounting_identity(nav, cash + receivables, position_values)
         return LedgerResult(
+            receivables=receivables,
             nav=nav,
             cash=cash,
             positions=positions,

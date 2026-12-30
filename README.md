@@ -2,14 +2,16 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.18.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
-Current PyPI release: [**0.18.0**](https://pypi.org/project/quantjourney-bt/0.18.0/).
+Source version: **0.19.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+[Current release on PyPI](https://pypi.org/project/quantjourney-bt/).
+
+For daily equity orders, use raw prices and explicit splits, dividend payments, delisting proceeds and historical membership. See [daily equity accounting](_docs/local-csv.md#raw-equity-order-accounts). These options require the Python execution simulator.
 
 The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.
 The [nine fundamental strategies](#quarterly-fundamental-strategies) use quarterly reports to screen companies, compare peers and test price confirmation.
 
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.11-3776AB?logo=python&logoColor=white)](https://python.org)
-[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/0.18.0/)
+[![PyPI](https://img.shields.io/pypi/v/quantjourney-bt?color=orange&cacheSeconds=300)](https://pypi.org/project/quantjourney-bt/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey)]()
 [![QuantJourney Data Gateway](https://img.shields.io/badge/QuantJourney-Data%20Gateway-1B4F72)](https://api.quantjourney.cloud/)

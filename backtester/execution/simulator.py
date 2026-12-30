@@ -29,6 +29,7 @@ from backtester.execution.order_types import (
 )
 from backtester.portfolio.accounting.cash_yield import cash_period_returns
 from backtester.portfolio.accounting.ledger import LedgerResult, PortfolioLedger
+from backtester.portfolio.corporate_actions import ActionBook, EquityEvents, number
 from backtester.risk.pre_trade import PreTradeRisk
 
 BarCallback = Callable[
@@ -55,7 +56,10 @@ class ExecutionSimulator:
         fill_engine: FillEngine,
         ledger: PortfolioLedger,
         pre_trade_risk: PreTradeRisk | None = None,
+        equity_events: EquityEvents | None = None,
     ) -> None:
+        self.equity_events = equity_events
+        self.action_book: ActionBook | None = None
         self.fill_engine = fill_engine
         self.ledger = ledger
         self.pre_trade_risk = pre_trade_risk or PreTradeRisk()
@@ -88,6 +92,17 @@ class ExecutionSimulator:
         self.pre_trade_nav: dict[object, float] = {}
         instruments = list(close.columns)
         all_dates = close.index
+        self.action_book = None
+        if self.equity_events:
+            if self.fill_engine.fill_at != "open" or getattr(
+                self.ledger, "cash_yield_annual", False
+            ):
+                raise ValueError("Use next open and no separate cash yield")
+            if list(self.ledger.instruments) != instruments:
+                raise ValueError("Align equity instruments")
+            self.action_book = ActionBook(
+                self.equity_events, pd.DatetimeIndex(all_dates), self.ledger
+            )
         self.ledger.prepare_history(all_dates)
         cash_returns = (
             cash_period_returns(all_dates, self.ledger.cash_yield_annual).to_numpy()
@@ -164,6 +179,12 @@ class ExecutionSimulator:
 
                 opening_marks: dict[str, object] = {name: bars[name].open for name in instruments}
 
+                if self.action_book:
+                    self.action_book.before_open(
+                        date,
+                        self.ledger,
+                        self.fill_engine,
+                    )
                 active = self.fill_engine.pending_orders
                 closing_marks = self._current_prices
                 for phase, execute in self.fill_engine.session_phases(bars, instruments, active):
@@ -183,6 +204,14 @@ class ExecutionSimulator:
                 self._current_nav, position_values = self.ledger.mark_to_market(
                     self._current_prices
                 )
+                if self.action_book:
+                    for symbol, quantity in self.ledger.positions.items():
+                        if quantity and not self.ledger.is_valid_price(
+                            self._current_prices[symbol], symbol
+                        ):
+                            raise ValueError(
+                                "Held equity requires closing price or delisting event"
+                            )
                 on_bar(
                     date,
                     dict(bars),
@@ -208,6 +237,8 @@ class ExecutionSimulator:
 
         describe = getattr(self.pre_trade_risk, "funding_profile", None)
         profile = describe() if callable(describe) else {"profile": "unknown"}
+        if self.action_book:
+            profile = dict(profile, price_basis="raw", corporate_actions="explicit")
         return replace(self.ledger.result(), funding_profile=profile)
 
     def _pre_submit_rejection_reason(self, order: Order) -> str | None:
@@ -234,6 +265,12 @@ class ExecutionSimulator:
         fill_quantity: float,
         commission: float,
     ) -> str | None:
+        if self.action_book:
+            qty = number(self.ledger.positions[order.instrument])
+            delta = number(fill_quantity) if order.side == OrderSide.BUY else -number(fill_quantity)
+            blocked = self.action_book.restriction(order.instrument, qty, qty + delta)
+            if blocked:
+                return blocked
         if self._external_pre_fill_check is not None:
             reason = self._external_pre_fill_check(order, fill_price, fill_quantity, commission)
             if reason:

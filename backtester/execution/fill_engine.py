@@ -36,6 +36,7 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterator
 from copy import copy
 from dataclasses import replace
+from decimal import Decimal
 
 from backtester.execution.commission import CommissionScheme, ZeroCommission
 from backtester.execution.order_types import (
@@ -853,6 +854,26 @@ class FillEngine:
             )
             return 0.0
         return max(volume, 0.0) * float(self.max_volume_participation)
+
+    def apply_split(self, instrument: str, ratio: Decimal) -> None:
+        """Convert lagged observations to current units."""
+        if not ratio.is_finite() or ratio <= 0:
+            raise ValueError("Invalid split ratio")
+        history = self._volume_history[instrument]
+        self._volume_history[instrument] = deque(
+            (float(Decimal(str(v)) * ratio) for v in history), maxlen=history.maxlen
+        )
+        previous = self._last_bar_by_instrument.get(instrument)
+        if previous is not None:
+            self._last_bar_by_instrument[instrument] = replace(
+                previous,
+                open=previous.open / float(ratio),
+                high=previous.high / float(ratio),
+                low=previous.low / float(ratio),
+                close=previous.close / float(ratio),
+                volume=previous.volume * float(ratio),
+            )
+        self.cancel_all(instrument)
 
     def _lagged_capacity(self, instrument: str, bar: BarData) -> float | None:
         if self.max_volume_participation is None:

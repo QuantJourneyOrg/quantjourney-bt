@@ -1,12 +1,12 @@
 Tags: backtester, local-data, csv
 Created: 2026-10-31
-Updated: 2026-12-28
+Updated: 2026-12-30
 ADRs: ADR-431
 Repos: quantjourney-bt
 
 # Run a strategy from local input
 
-The local `0.17.2` candidate accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
+The local loader accepts CSV, Parquet and pandas DataFrame input. Local replay needs no QuantJourney Data Gateway key.
 Use the repository checkout for the downloader and examples in `_local/`.
 
 ## Local input contract
@@ -399,7 +399,26 @@ The next year starts with the existing portfolio. The final value includes open 
 Compare the selected rule with the fixed rule on the same dates.
 The difference from linked returns also includes the change in starting positions and subsequent compounding.
 
+## Raw equity order accounts
+
+Pass raw daily open, high, low and close prices directly to `ExecutionSimulator.run`.
+Use unique midnight UTC dates. Set `equity_events=EquityEvents("raw", actions, membership)` on the simulator.
+Import `Action` and `EquityEvents` from `backtester.portfolio.corporate_actions`.
+Supply the complete event history. The simulator cannot detect adjusted input or missing events.
+Use one event per instrument per session. Its announcement must precede the session.
+Use Decimal values. Supply new units per old unit for a split. Fractional shares remain in the account.
+For a dividend, supply cash per share and a payment session. The prior position determines the claim.
+A short position creates a liability. The account value includes unpaid claims. Cash changes on payment.
+Splits cancel strategy orders and rescale lagged volumes. Delistings cancel all orders for the security. A delisting settles at the stated proceeds per share.
+Use the membership_mask input columns for historical membership. An exit remains possible after removal.
+Check eligibility again in the strategy before ranking. Execution checks alone cannot correct selection bias.
+
+Inspect action_book.history for event details. Legacy ledger outputs use floating point.
+These options apply only to the daily order simulator. They do not change weight research or the command line.
+
 ## Changelog
+
+- 2026-12-30 — Document optional raw equity events — ADR-431.
 
 - 2026-12-28 — Explain undefined Sharpe scores in 0.17.2 — ADR-431.
 
