@@ -1,5 +1,11 @@
 # QuantJourney Backtester Changelog
 
+## 0.18.0 - 2026-12-30
+
+- Add a standalone combinatorial purged cross-validation evaluator. It accepts split-specific fits or selects among fixed return series. The chronological walk-forward engine remains separate.
+- Count distinct paths on the dates used for symmetric selection tests. Export strict and inclusive median diagnostics. Keep the ten-path reporting threshold.
+- Add a local POSIX experiment journal with SHA-256 links, configuration and artifact fingerprints, trial outcomes and optional checkpoint verification.
+
 ## 0.17.2 - 2026-12-28
 
 This release includes the execution and validation changes from 0.17.0 and 0.17.1.

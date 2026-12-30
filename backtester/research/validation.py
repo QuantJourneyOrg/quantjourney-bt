@@ -961,12 +961,13 @@ def selection(
                 winners="|".join(map(str, fit.index[winners])),
                 test_rank=ranks.mean() if valid else None,
                 overfit=(ranks <= 0.5).mean() if valid else None,
+                strict=(ranks < 0.5).mean() if valid else None,
             )
         )
     frame = pd.DataFrame(partitions)
     frame.to_csv(out / "selection.csv", index=False)
     count = int(frame.overfit.count())
-    distinct = len(r.T.drop_duplicates())
+    distinct = len(r.iloc[:usable].T.drop_duplicates())
     diagnostic = float(frame.overfit.mean()) if count else None
     r.to_csv(out / "selection_returns.csv", index_label="date")
     matrix_hash = hashlib.sha256((out / "selection_returns.csv").read_bytes()).hexdigest()
@@ -977,7 +978,7 @@ def selection(
         psr=psr,
         dsr=dsr,
         trials=len(sr),
-        unique_paths=len(r.T.drop_duplicates()),
+        unique_paths=distinct,
         pbo=diagnostic,  # Existing Python callers read the raw partition diagnostic.
         headline_pbo=diagnostic if distinct >= 10 and count == len(frame) else None,
         pbo_policy="Require 10 distinct paths and all 70 valid partitions",
@@ -985,7 +986,8 @@ def selection(
         matrix_sha256=matrix_hash,
         omitted_tail=len(r) - usable,
         selection_rule="8 equal blocks. Average train ties. Test rank at or below median.",
-        duplicates=[str(x) for x in r.columns[r.T.duplicated()]],
+        duplicates=[str(x) for x in r.columns[r.iloc[:usable].T.duplicated()]],
+        strict_pbo_diagnostic=float(frame.strict.mean()) if count else None,
         valid=count,
         partitions=len(frame),
         observations=len(r),
