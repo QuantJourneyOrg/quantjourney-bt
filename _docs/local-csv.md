@@ -409,16 +409,23 @@ Use one event per instrument per session. Its announcement must precede the sess
 Use Decimal values. Supply new units per old unit for a split. Fractional shares remain in the account.
 For a dividend, supply cash per share and a payment session. The prior position determines the claim.
 A short position creates a liability. The account value includes unpaid claims. Cash changes on payment.
-Splits cancel strategy orders and rescale lagged volumes. Delistings cancel all orders for the security. A delisting settles at the stated proceeds per share.
+Splits cancel strategy orders and rescale pending maintenance exits and lagged volumes. Delistings cancel all orders for the security. A delisting settles at the stated proceeds per share.
 Use the membership_mask input columns for historical membership. An exit remains possible after removal.
 Check eligibility again in the strategy before ranking. Execution checks alone cannot correct selection bias.
 
-Inspect action_book.history for event details. Legacy ledger outputs use floating point.
+For financing, import `Financing` from `backtester.portfolio.financing`.
+Pass `financing=Financing(debit_rate, borrow_rates, maintenance)` with explicit Decimal fractions.
+Supply a borrow rate for each short instrument. Charges use prior closing balances and calendar days divided by 365.
+The maintenance test compares closing equity with gross exposure times the maintenance fraction.
+A breach cancels orders and stops strategy decisions. Fill notifications continue. The simulator submits market exits for the next open.
+Normal risk and volume checks still apply. Inspect funding_profile for unresolved positions.
+Inspect action_book.history and funding_book.history on the simulator for event details.
+The model excludes stock availability, recalls, tax and broker tiers. Legacy ledger outputs use floating point.
 These options apply only to the daily order simulator. They do not change weight research or the command line.
 
 ## Changelog
 
-- 2026-12-30 — Document optional raw equity events — ADR-431.
+- 2026-12-30 — Document optional raw equity events and financing — ADR-431.
 
 - 2026-12-28 — Explain undefined Sharpe scores in 0.17.2 — ADR-431.
 

@@ -106,7 +106,9 @@ class ActionBook:
             seen.add(key)
         self.delisted.clear()
 
-    def before_open(self, day: pd.Timestamp, ledger: Any, engine: Any) -> None:
+    def before_open(
+        self, day: pd.Timestamp, ledger: Any, engine: Any, *, liquidating: bool = False
+    ) -> None:
         for event in self.events.get(day, []):
             symbol = event.symbol
             qty = number(ledger.positions[symbol])
@@ -117,7 +119,7 @@ class ActionBook:
                 self.due[pay] = self.due.get(pay, Decimal(0)) + qty * amount
             else:
                 if event.kind == "split":
-                    engine.apply_split(symbol, amount)
+                    engine.apply_split(symbol, amount, liquidating=liquidating)
                     ledger.positions[symbol] = float(qty * amount)
                     for mapping in (ledger.average_entry_price, ledger.last_valid_price):
                         if mapping[symbol] is not None:

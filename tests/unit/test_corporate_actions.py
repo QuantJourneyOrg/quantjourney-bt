@@ -17,12 +17,14 @@ from backtester.portfolio.corporate_actions import Action, EquityEvents
 dates = pd.date_range("2020-01-02", periods=5, freq="B", tz="UTC")
 
 
-def replay(events, orders, prices):
+def replay(events, orders, prices, terms=None):
     ledger = PortfolioLedger(
         initial_cash=100, instruments=["AAPL"], contract_spec_resolver=get_contract_spec
     )
     engine = FillEngine()
-    sim = ExecutionSimulator(fill_engine=engine, ledger=ledger, equity_events=events)
+    sim = ExecutionSimulator(
+        fill_engine=engine, ledger=ledger, equity_events=events, financing=terms
+    )
     frame = pd.DataFrame({"AAPL": prices}, index=dates)
 
     def submit(day, *args):
@@ -95,6 +97,17 @@ def test_reverse_split_volume_and_disable_on_reuse():
         open_=frame, close=frame, high=frame, low=frame, volume=frame, on_bar=lambda *args: None
     )
     assert sim.action_book is None
+
+
+def test_split_during_forced_exit():
+    from backtester.portfolio.financing import Financing
+
+    event = Action("AAPL", dates[3], dates[2], "split", D(2))
+    _, r = replay(
+        EquityEvents("raw", (event,)), {0: 15}, [10, 10, 5, 3, 7], Financing(D(0), {}, D("0.4"))
+    )
+    assert r.positions.AAPL.tolist() == [0, 15, 15, 0, 0]
+    assert r.cash.iloc[-1] == 40
 
 
 def test_two_argument_split_cancels_strategy_orders():

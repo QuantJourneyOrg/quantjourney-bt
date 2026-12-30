@@ -855,8 +855,8 @@ class FillEngine:
             return 0.0
         return max(volume, 0.0) * float(self.max_volume_participation)
 
-    def apply_split(self, instrument: str, ratio: Decimal) -> None:
-        """Convert lagged observations to current units."""
+    def apply_split(self, instrument: str, ratio: Decimal, *, liquidating: bool = False) -> None:
+        """Convert lagged observations and fresh liquidation orders to current units."""
         if not ratio.is_finite() or ratio <= 0:
             raise ValueError("Invalid split ratio")
         history = self._volume_history[instrument]
@@ -873,7 +873,14 @@ class FillEngine:
                 close=previous.close / float(ratio),
                 volume=previous.volume * float(ratio),
             )
-        self.cancel_all(instrument)
+        if not liquidating:
+            self.cancel_all(instrument)
+        else:
+            for order in self.pending_orders:
+                if order.instrument == instrument:
+                    if order.tag != "maintenance" or order.filled_qty:
+                        raise ValueError("Unexpected pending order during liquidation")
+                    order.quantity = float(Decimal(str(order.quantity)) * ratio)
 
     def _lagged_capacity(self, instrument: str, bar: BarData) -> float | None:
         if self.max_volume_participation is None:

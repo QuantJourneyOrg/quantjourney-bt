@@ -1,5 +1,9 @@
 # QuantJourney Backtester Changelog
 
+## 0.20.0 - 2026-12-30
+
+- Charge daily equity accounts for debit balances and short positions at explicit annual rates. Schedule liquidation after a maintenance breach. Report positions that remain open.
+
 ## 0.19.0 - 2026-12-30
 
 - Replay explicit splits, ex-date dividend claims, payments and terminal proceeds on raw daily equity bars. Restrict new positions to historical members when supplied.

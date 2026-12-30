@@ -30,6 +30,7 @@ from backtester.execution.order_types import (
 from backtester.portfolio.accounting.cash_yield import cash_period_returns
 from backtester.portfolio.accounting.ledger import LedgerResult, PortfolioLedger
 from backtester.portfolio.corporate_actions import ActionBook, EquityEvents, number
+from backtester.portfolio.financing import Financing, FundingBook
 from backtester.risk.pre_trade import PreTradeRisk
 
 BarCallback = Callable[
@@ -57,9 +58,12 @@ class ExecutionSimulator:
         ledger: PortfolioLedger,
         pre_trade_risk: PreTradeRisk | None = None,
         equity_events: EquityEvents | None = None,
+        financing: Financing | None = None,
     ) -> None:
         self.equity_events = equity_events
+        self.financing = financing
         self.action_book: ActionBook | None = None
+        self.funding_book: FundingBook | None = None
         self.fill_engine = fill_engine
         self.ledger = ledger
         self.pre_trade_risk = pre_trade_risk or PreTradeRisk()
@@ -93,6 +97,8 @@ class ExecutionSimulator:
         instruments = list(close.columns)
         all_dates = close.index
         self.action_book = None
+        if self.financing and self.equity_events is None:
+            raise ValueError("Financing requires raw equity events")
         if self.equity_events:
             if self.fill_engine.fill_at != "open" or getattr(
                 self.ledger, "cash_yield_annual", False
@@ -103,6 +109,7 @@ class ExecutionSimulator:
             self.action_book = ActionBook(
                 self.equity_events, pd.DatetimeIndex(all_dates), self.ledger
             )
+        self.funding_book = FundingBook(self.financing) if self.financing else None
         self.ledger.prepare_history(all_dates)
         cash_returns = (
             cash_period_returns(all_dates, self.ledger.cash_yield_annual).to_numpy()
@@ -179,11 +186,14 @@ class ExecutionSimulator:
 
                 opening_marks: dict[str, object] = {name: bars[name].open for name in instruments}
 
+                if self.funding_book and row:
+                    self.funding_book.accrue(date, (date - all_dates[row - 1]).days, self.ledger)
                 if self.action_book:
                     self.action_book.before_open(
                         date,
                         self.ledger,
                         self.fill_engine,
+                        liquidating=bool(self.funding_book and self.funding_book.halted),
                     )
                 active = self.fill_engine.pending_orders
                 closing_marks = self._current_prices
@@ -212,13 +222,23 @@ class ExecutionSimulator:
                             raise ValueError(
                                 "Held equity requires closing price or delisting event"
                             )
-                on_bar(
-                    date,
-                    dict(bars),
-                    dict(self.ledger.positions),
-                    float(self._current_nav),
-                    dict(self.ledger.average_entry_price),
-                )
+                if not (
+                    self.funding_book
+                    and self.funding_book.close(
+                        date,
+                        number(self._current_nav),
+                        position_values,
+                        self.ledger,
+                        self.fill_engine,
+                    )
+                ):
+                    on_bar(
+                        date,
+                        dict(bars),
+                        dict(self.ledger.positions),
+                        float(self._current_nav),
+                        dict(self.ledger.average_entry_price),
+                    )
                 self.ledger.record(
                     date=date,
                     nav=self._current_nav,
@@ -239,6 +259,14 @@ class ExecutionSimulator:
         profile = describe() if callable(describe) else {"profile": "unknown"}
         if self.action_book:
             profile = dict(profile, price_basis="raw", corporate_actions="explicit")
+        if self.funding_book:
+            profile = dict(
+                profile,
+                financing_model="ACT/365 debit",
+                borrow_model="ACT/365 short",
+                maintenance_halt=self.funding_book.halted,
+                unliquidated={k: str(v) for k, v in self.funding_book.remaining.items()},
+            )
         return replace(self.ledger.result(), funding_profile=profile)
 
     def _pre_submit_rejection_reason(self, order: Order) -> str | None:
