@@ -1,6 +1,6 @@
 Tags: backtester, experiment-registry
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-448, ADR-449
 Repos: quantjourney-bt
 
@@ -80,7 +80,15 @@ The module has no shared server, retention policy or automatic backup.
 
 [Experiment schema](../backtester/research/experiments.py) · [Journal implementation](../backtester/research/audit.py) · [Selection diagnostics](multiple-testing.md#selection-diagnostics)
 
+## Configuration evidence in 0.23.0
+
+The writer stores the canonical `configuration` and its `configuration_sha256` value together.
+Supply only research settings. The writer rejects credential keys. Check values for sensitive text before submission.
+The journal cannot recover source or input files from hashes.
+
 ## Changelog
+
+- 2027-01-02 — Document configuration evidence in the local candidate — ADR-431.
 
 - 2026-12-30 — Document trial registration and artifact verification in 0.18.0 — ff3841f.
 

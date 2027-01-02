@@ -72,6 +72,7 @@ async def main() -> None:
     strategy = CrossSectionalReversal(
         **_credentials(),
         strategy_name="ExampleWeights16_CrossSectionalReversal",
+        membership="unverified_fixed_universe",
         strategy_type="Market Neutral",
         initial_capital=100_000,
         cash_buffer=0.05,

@@ -152,7 +152,10 @@ def summary(
         one_way += amount / (2 * equity)
     return dict(
         total=total,
-        cagr=(1 + total) ** (1 / years) - 1,
+        cagr=(1 + total) ** (1 / years) - 1 if len(r) >= 20 and years > 0 else None,
+        reason="CAGR requires 20 sessions and a positive calendar interval"
+        if len(r) < 20 or years <= 0
+        else None,
         sharpe=(r.mean() - resolve_risk_free_rate(risk_free_rate) / 252) / r.std() * np.sqrt(252)
         if r.std() > 0 and r.max() > r.min()
         else None,
@@ -231,7 +234,7 @@ def winner(trials: list[Any], paths: dict[Any, Any], parameter: str = "slots") -
 def _continuous_result(
     history: Any, costs: Any, dates: Any, out: Path, label: str
 ) -> dict[str, Any]:
-    """The first row is cash at the seed close. Mark the final holdings without liquidation."""
+    """Reconcile the account from the cash balance at the seed close."""
     nav = history.nav
     if (
         not nav.index.equals(dates)
@@ -266,7 +269,7 @@ def _continuous_result(
 def _continuous_quarterly(
     s: Quarterly, parts: dict[str, list[Any]], dates: Any, out: Path
 ) -> dict[str, Any]:
-    result = {}
+    result: dict[str, Any] = {}
     for label, blocks in parts.items():
         # The last decision of each fold is the first decision of the next one.
         # Replace the old decision, while keeping the book that earned that day's return.
@@ -275,15 +278,35 @@ def _continuous_quarterly(
         )
         if not targets.index[1:].equals(dates):
             raise ValueError("Incomplete quarterly schedule")
-        records: list[Any] = []
-        _, fills, rejected = simulate(
-            s.bars, targets, s.policy, s.study, s.study.initial_cash, records=records
-        )
-        costs = pd.Series(0.0, index=targets.index)
-        for fill in fills:
-            costs.at[fill.timestamp] += fill.commission + fill.slippage * fill.quantity
-        result[label] = _continuous_result(records[0], costs, targets.index, out, label)
-        result[label].update(fills=len(fills), rejected=rejected)
+        for close in (False, True):
+            records: list[Any] = []
+            try:
+                _, fills, rejected = simulate(
+                    s.bars,
+                    targets,
+                    s.policy,
+                    s.study,
+                    s.study.initial_cash,
+                    records=records,
+                    continuous_account=close,
+                )
+            except ValueError as exc:
+                if not close:
+                    raise
+                result[label].update(continuous_account=None, reason=str(exc))
+                continue
+            costs = pd.Series(0.0, index=targets.index)
+            for fill in fills:
+                costs.at[fill.timestamp] += fill.commission + fill.slippage * fill.quantity
+            account = records[0]
+            key = f"{label}_closed" if close else label
+            values = _continuous_result(account, costs, targets.index, out, key)
+            values.update(fills=len(fills), rejected=rejected)
+            if close:
+                values.update(cash=str(account.cash.iloc[-1]), liquidation=str(costs.iloc[-1]))
+                result[label]["continuous_account"] = values
+            else:
+                result[label] = values
     return result
 
 
@@ -327,7 +350,7 @@ async def _continuous_monthly(
     await base.run_strategy()
     prices = base.instruments_data.get_feature("adj_close").loc[timeline]
     returns = base._compute_accounting_returns(prices)
-    result = {}
+    result: dict[str, Any] = {}
     for label, blocks in choices.items():
         scheduled = pd.concat(blocks, verify_integrity=True)
         if not scheduled.index.equals(timeline[1:]) or not np.isfinite(scheduled).all().all():
@@ -338,19 +361,55 @@ async def _continuous_monthly(
             thresholds = pd.concat(bands[label], verify_integrity=True).reindex(
                 timeline, fill_value=spec["base"]
             )
-        planner = RebalanceEngine(base._rebalance_policy, periods_per_year=252)
-        weights, flags = planner.run(desired, returns, drift_thresholds=thresholds)
-        account, details, _ = build_weight_ledger(
-            actual_weights=weights,
-            portfolio_returns=planner.portfolio_returns,
-            prices=prices,
-            initial_capital=base.initial_capital,
-            rebalance_flags=flags,
-            cost_model=base.weight_cost_model,
-            contract_spec_resolver=base._contract_spec,
-            settlement_currency=base.base_currency,
+        account_data = getattr(base, "portfolio_data", None)
+        benchmark = getattr(account_data, "benchmark_returns", None)
+        if benchmark is not None:
+            benchmark = benchmark.reindex(timeline)
+        if base._rebalance_policy.tracking_error_threshold is not None and (
+            benchmark is None or benchmark.iloc[1:].isna().any()
+        ):
+            raise ValueError("Missing benchmark returns for the tracking error rule")
+        planner = RebalanceEngine(
+            base._rebalance_policy,
+            periods_per_year=getattr(account_data, "periods_per_year", 252),
+            **base._rebalance_limits(prices),
         )
-        result[label] = _continuous_result(account, details.total_cost, timeline, out, label)
+        weights, flags = planner.run(
+            desired, returns, benchmark_returns=benchmark, drift_thresholds=thresholds
+        )
+        for close in (False, True):
+            if close:
+                if (
+                    prices.isna().any().any()
+                    or not np.isfinite(prices).all().all()
+                    or prices.le(0).any().any()
+                ):
+                    result[label].update(continuous_account=None, reason="Missing ETF prices")
+                    break
+                weights, flags = weights.copy(), flags.copy()
+                weights.iloc[-1] = 0.0
+                flags.iloc[-1] = True
+            account, details, _ = build_weight_ledger(
+                actual_weights=weights,
+                portfolio_returns=planner.portfolio_returns,
+                prices=prices,
+                initial_capital=base.initial_capital,
+                rebalance_flags=flags,
+                cost_model=base.weight_cost_model,
+                contract_spec_resolver=base._contract_spec,
+                settlement_currency=base.base_currency,
+            )
+            key = f"{label}_closed" if close else label
+            values = _continuous_result(account, details.total_cost, timeline, out, key)
+            if close:
+                if account.positions.iloc[-1].ne(0).any():
+                    raise ValueError("The final close left positions in the account")
+                values.update(
+                    cash=str(account.cash.iloc[-1]), liquidation=str(details.total_cost.iloc[-1])
+                )
+                result[label]["continuous_account"] = values
+            else:
+                result[label] = values
     return result
 
 
@@ -759,6 +818,8 @@ async def weight_windows(
         if risk_free_rate is not None and rate != risk_free_rate:
             raise ValueError("Inconsistent risk-free rates across trials")
         risk_free_rate = rate
+        if (getattr(model.portfolio_data, "stale_mark_exposure", None) or {}).get("blocked"):
+            raise ValueError("Unverified valuation cannot enter a study ranking")
         nav = model.portfolio_data.net_asset_value
         if not nav.index.equals(index) or not np.isfinite(nav).all() or nav.min() <= 0:
             raise ValueError("Invalid weight replay")
@@ -1048,6 +1109,7 @@ def benchmarks(
         values[name] = dict(
             total=info["total"],
             cagr=info["cagr"],
+            reason=info["reason"],
             volatility=r.std() * np.sqrt(252),
             sharpe=info["sharpe"],
             drawdown=info["drawdown"],

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ def prepare_local_data(
     start: str | None = None,
     end: str | None = None,
     price_basis: str = "total_return",
+    membership: pd.DataFrame | None = None,
+    terminal_proceeds: tuple[Any, ...] = (),
 ) -> dict[str, Any]:
     """Validate observations and initialize observed, derived and pre-trade state."""
     frame = observations.copy(deep=True)
@@ -98,14 +101,36 @@ def prepare_local_data(
     wide = frame.pivot(index="date", columns="symbol", values=PRICE_FIELDS).swaplevel(axis=1)
     columns = pd.MultiIndex.from_product([selected, PRICE_FIELDS], names=["instrument", "field"])
     wide = wide.reindex(columns=columns).sort_index()
-    if wide.isna().any().any():
-        raise ValueError("Local CSV has missing bars in the selected symbol/date panel")
+    absent = sorted(set(selected) - set(frame["symbol"]))
+    if absent:
+        raise ValueError(f"No prices in the selected window for {absent}")
+    gaps = wide.xs("close", axis=1, level=1).isna()
+    for event in terminal_proceeds:
+        if (
+            price_basis != "raw"
+            or event.kind != "delist"
+            or event.symbol not in selected
+            or event.session not in wide.index
+        ):
+            raise ValueError("Invalid local terminal proceeds")
+        gaps.loc[event.session :, event.symbol] = False
+    if membership is None:
+        if gaps.any().any():
+            raise ValueError("Local CSV has missing bars in the selected symbol/date panel")
+        warnings.warn(
+            "Local membership is unverified. Fixed universe only.", RuntimeWarning, stacklevel=2
+        )
+        members = pd.DataFrame(False, index=wide.index, columns=selected)
+    else:
+        from backtester.research.cross_sectional import membership_mask
+
+        members = membership_mask(membership, pd.DatetimeIndex(wide.index), selected)
 
     metrics_parts, parameter_parts = {}, {}
     for symbol in selected:
         close = wide[(symbol, "adj_close")]
-        returns = close.pct_change(fill_method=None)
-        nav = close / close.iloc[0]
+        returns = close.ffill().pct_change(fill_method=None).where(close.notna())
+        nav = close / close.dropna().iloc[0]
         derived = {
             "returns": returns,
             "volatility": returns.rolling(20, min_periods=2).std(),
@@ -121,9 +146,9 @@ def prepare_local_data(
             "day_type": pd.Series(np.nan, index=wide.index),
             "forecasts": pd.Series(np.nan, index=wide.index),
             "units": pd.Series(0.0, index=wide.index),
-            "eligibility": pd.Series(True, index=wide.index),
-            "active": pd.Series(True, index=wide.index),
-            "is_trading_day": pd.Series(True, index=wide.index),
+            "eligibility": members[symbol] & close.notna(),
+            "active": close.notna(),
+            "is_trading_day": close.notna(),
         }
         metrics_parts[symbol] = pd.DataFrame(derived)
         parameter_parts[symbol] = pd.DataFrame(parameters)
@@ -136,6 +161,7 @@ def prepare_local_data(
         "instrument_names": selected,
         "summary": {
             "source": "local_csv",
+            "membership": "dated" if membership is not None else "unverified_fixed_universe",
             "instruments": len(selected),
             "dates": len(wide),
             "start": wide.index[0].date().isoformat(),

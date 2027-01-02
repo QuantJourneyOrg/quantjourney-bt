@@ -213,6 +213,7 @@ class FoldRunner:
             sanity_warnings=warnings,
             fingerprint=fp,
             fold_status="failed" if fold_failed else "ok",
+            _replay=opt_meta.get("_replay"),
             best_params=best_params,
             optimizer_n_evals=optimizer_n_evals,
             optimizer_best_objective=optimizer_best_objective,
@@ -465,6 +466,65 @@ class FoldRunner:
             kwargs["expected_sessions"] = self._portfolio_data.net_asset_value.index
         return kwargs
 
+    def _replay_inputs(self, bt: Any) -> dict[str, Any] | None:
+        """Capture post-limit daily close targets. Never infer holdings from a NAV."""
+        from backtester.core import Backtester
+        from backtester.execution.contract_spec import ContractSpec
+        from backtester.portfolio.rebalance import RebalancePolicy
+        from backtester.portfolio.weight_cost import FixedBpsWeightCostModel
+
+        if (
+            not isinstance(bt, Backtester)
+            or bt.instruments_data is None
+            or bt.execution_mode != "weights"
+            or bt.weight_execution != "fast"
+            or bt._granularity != "1d"
+            or bt._rebalance_policy.calendar_dates is not None
+            or bt._rebalance_policy != RebalancePolicy()
+            or bt.base_currency != "USD"
+            or bt.cash_yield_annual
+            or type(bt.weight_cost_model) is not FixedBpsWeightCostModel
+            or bt.financing is not None
+            or bt.equity_events is not None
+        ):
+            return None
+        account = bt.portfolio_data
+        if account is None or account.weights is None or account.stale_mark_exposure.get("blocked"):
+            return None
+        nav = account.net_asset_value
+        dates = nav.index[(nav.index >= self._fold.oos_start) & (nav.index <= self._fold.oos_end)]
+        if (
+            len(dates) == 0
+            or account.rebalance_flags is None
+            or not account.rebalance_flags.reindex(dates, fill_value=False).fillna(False).all()
+        ):
+            return None
+        previous = nav.index[nav.index < dates[0]]
+        if previous.empty:
+            return None
+        weights = account.weights.loc[dates]
+        if (
+            weights.lt(-1e-12).any().any()
+            or weights.sum(axis=1).gt(1 + 1e-10).any()
+            or not np.isfinite(weights).all().all()
+            or any(bt._contract_spec(s) != ContractSpec.equity(s) for s in weights.columns)
+        ):
+            return None
+        prices = bt.instruments_data.get_feature("adj_close").loc[
+            previous[-1] : dates[-1], weights.columns
+        ]
+        if not np.isfinite(prices).all().all() or prices.le(0).any().any():
+            return None
+        return dict(
+            symbols=list(weights.columns),
+            price_basis=bt.price_basis,
+            bps=bt.weight_cost_model.total_bps,
+            minimum=bt.weight_cost_model.min_trade_value,
+            base=previous[-1].isoformat(),
+            prices=prices.to_numpy().tolist(),
+            weights=weights.to_numpy().tolist(),
+        )
+
     def _run_fold_refit(self) -> tuple[Any, dict[str, Any]]:
         opt_meta: dict[str, Any] = {}
         best_params: dict[str, Any] = {}
@@ -495,6 +555,8 @@ class FoldRunner:
         if pdata is None:
             raise ValueError("backtester_factory result must expose portfolio_data after run")
         self._validate_fold_portfolio_bounds(pdata)
+        if not opt_meta.get("optimizer_all_failed"):
+            opt_meta["_replay"] = self._replay_inputs(bt)
         return pdata, opt_meta
 
     async def _run_fold_refit_async(self) -> tuple[Any, dict[str, Any]]:
@@ -530,6 +592,8 @@ class FoldRunner:
         if pdata is None:
             raise ValueError("backtester_factory result must expose portfolio_data after run")
         self._validate_fold_portfolio_bounds(pdata)
+        if not opt_meta.get("optimizer_all_failed"):
+            opt_meta["_replay"] = self._replay_inputs(bt)
         return pdata, opt_meta
 
     @staticmethod

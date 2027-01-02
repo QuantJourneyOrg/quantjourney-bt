@@ -141,7 +141,24 @@ The initial count ends on the first date with a position. It includes all sessio
 The report checks [valuation](data-validation.md) separately for research and the reserved period.
 The replay check requires complete prices. A report can omit this check when quotes are missing.
 
+## Input evidence in 0.23.0
+
+A completed run keeps a copy of the input manifest. The unrestricted report includes it in `metadata`.
+A report with a reserved period omits the full-run manifest. Input changes after the cutoff must not change research evidence.
+Check `membership` and the [valuation checks](data-validation.md) before comparing results.
+
+## Study measurements in 0.23.0
+
+The study summary requires at least 20 returns and a positive calendar interval for annual growth.
+If either check fails, `cagr` is null and `reason` gives the cause.
+A positive account value alone does not permit selection. The study also checks whether stale marks block the valuation.
+Compare the original and liquidated accounts separately. See [walk-forward accounting](walk-forward-validation.md#continuous-account-and-checkpoint-checks-in-0230).
+
 ## Changelog
+
+- 2027-01-02 — Document study measurements in the local candidate — ADR-431.
+
+- 2027-01-02 — Document input evidence in the local candidate — ADR-431.
 
 - 2027-01-02 — Document valuation limits in the local candidate — ADR-431.
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import inspect
 import itertools
 import logging
+import math
 import random
 import time
 from collections.abc import Callable
@@ -108,6 +109,8 @@ class GridSearchOptimizer:
         if objective != "sharpe" or kwargs.get("direction", "maximize") != "maximize":
             raise ValueError("Only maximum Sharpe has walk-forward inference")
         self._objective = objective
+        if type(max_combinations) is not int or max_combinations < 1:
+            raise ValueError("max_combinations must be a positive integer")
         self._max_combinations = max_combinations
         self._seed = seed
 
@@ -117,13 +120,26 @@ class GridSearchOptimizer:
         """Cartesian product, subsampled at max_combinations."""
         keys = list(self._param_grid.keys())
         values = list(self._param_grid.values())
-        all_combos = list(itertools.product(*values))
-
-        if len(all_combos) > self._max_combinations:
-            rng = random.Random(self._seed)
-            all_combos = rng.sample(all_combos, self._max_combinations)
-
-        return keys, all_combos
+        size = math.prod(len(pool) for pool in values)
+        if size <= self._max_combinations:
+            return keys, list(itertools.product(*values))
+        rng = random.Random(self._seed)
+        try:
+            indices = rng.sample(range(size), self._max_combinations)
+        except OverflowError:
+            # range length can exceed the platform integer size.
+            picked: dict[int, None] = {}
+            while len(picked) < self._max_combinations:
+                picked[rng.randrange(size)] = None
+            indices = list(picked)
+        combos = []
+        for index in indices:
+            parts = []
+            for pool in reversed(values):
+                index, remainder = divmod(index, len(pool))
+                parts.append(pool[remainder])
+            combos.append(tuple(reversed(parts)))
+        return keys, combos
 
     def _finalize(
         self,

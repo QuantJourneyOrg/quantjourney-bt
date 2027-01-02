@@ -64,7 +64,8 @@ class MonthlyRotationOrders(Backtester):
             return
 
         momentum = close.iloc[pos_idx] / close.iloc[pos_idx - self.LOOKBACK] - 1.0
-        target = set(momentum.dropna().nlargest(self.TOP_N).index)
+        # Pending orders consume margin in submission order.
+        target = tuple(momentum.dropna().nlargest(self.TOP_N).index)
 
         # Sell names that fell out of the target set.
         for inst in self.instruments:

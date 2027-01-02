@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantjourney-bt"
-version = "0.22.0"
+version = "0.23.0"
 description = "Python-native backtesting engine for reproducible portfolio and order-based strategy research"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -52,6 +52,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio",
     "hypothesis",
+    "coverage",
     "ruff==0.15.21",
     "build>=1.2",
     "twine>=5",

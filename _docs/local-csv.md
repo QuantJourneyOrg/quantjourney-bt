@@ -230,7 +230,7 @@ OHLC means open, high, low, and close.
 The loader allows scale-aware floating-point round-off. It never repairs a price.
 
 A complete panel has one row for each selected symbol on every date present in the selected input.
-A missing row for one symbol is an error. The loader does not certify an exchange calendar.
+A missing row requires dated membership or a terminal event. The loader does not certify an exchange calendar.
 It does not invent bars, backward-fill prices, or obtain missing data from a provider.
 Daily CSV mode currently rejects other intervals, non-USD accounting, and known non-equity contract specifications.
 
@@ -245,7 +245,7 @@ Input daily P&L is the change in reference NAV. These are input calculations, no
 
 Initial units and transaction costs are zero because no trades have executed yet.
 Initial portfolio NAV is a unit cash reference, scaled to initial capital by the existing engine.
-Eligibility, activity, and session flags identify observed bars in the complete panel.
+Activity and session flags identify observed bars. Eligibility requires dated membership and a price.
 Unknown exchange, day type, and forecasts stay missing.
 The existing execution path computes strategy NAV, costs, positions, and reports.
 
@@ -441,7 +441,18 @@ The `adj_close` column remains mandatory. It can differ from `close` in this mod
 The reference series uses `adj_close`. The order ledger uses raw prices and the declared events.
 Check `local_data.price_basis` in the output metadata. The loader cannot verify provider adjustments.
 
+## Dated local data in 0.23.0
+
+For a raw order account, pass a membership table to `Backtester`. Supply the actual prices for each symbol.
+The table can have different price dates for different instruments. A symbol must have at least one price in the selected window.
+The loader keeps missing marks empty. A missing bar on an expected session can block headline statistics.
+Pass a tuple of delisting `Action` objects as `terminal_proceeds`. Each event needs a known time and a settlement date.
+Without a membership table, a delisting permits gaps from its settlement date for that symbol only.
+The execution engine checks the event time, price basis and proceeds.
+
 ## Changelog
+
+- 2027-01-02 — Document dated local data in the local candidate — ADR-431.
 
 - 2027-01-02 — Document local raw prices in the local candidate — ADR-431.
 

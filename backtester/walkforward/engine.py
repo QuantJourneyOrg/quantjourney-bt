@@ -22,13 +22,14 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.reporting_frequency import infer_periods_per_year
 from backtester.utils.logger import logger
 from backtester.walkforward.config import WalkForwardConfig
 from backtester.walkforward.folds import fold_scheme_factory
-from backtester.walkforward.persistence import load_checkpoint, save_checkpoint
+from backtester.walkforward.persistence import _identity, load_checkpoint, save_checkpoint
 from backtester.walkforward.result import FoldResult, WalkForwardResult
 from backtester.walkforward.runner import FoldRunner
 from backtester.walkforward.statistics.aggregation import (
@@ -155,8 +156,13 @@ class WalkForwardEngine:
 
         # 3. Resume from checkpoint if requested
         completed_results: dict[int, FoldResult] = {}
+        if resume and not self._checkpoint_dir:
+            raise ValueError("Specify a checkpoint directory to resume")
+        identity = _identity(self, portfolio_data) if self._checkpoint_dir else None
         if resume and self._checkpoint_dir:
-            completed_results = load_checkpoint(self._checkpoint_dir)
+            completed_results = load_checkpoint(
+                self._checkpoint_dir, identity=identity, folds=folds
+            )
             if completed_results and self._config.verbose:
                 logger.info(f"[WalkForward] Resumed {len(completed_results)} folds from checkpoint")
 
@@ -193,7 +199,7 @@ class WalkForwardEngine:
             # Checkpoint
             if self._checkpoint_dir:
                 completed_results[fold.fold_id] = result
-                save_checkpoint(self._checkpoint_dir, completed_results)
+                save_checkpoint(self._checkpoint_dir, completed_results, identity=identity)
 
         # 5. Aggregate
         wf_result = self._aggregate(fold_results)
@@ -280,8 +286,13 @@ class WalkForwardEngine:
             logger.info(f"[WalkForward] Generated {len(folds)} folds")
 
         completed_results: dict[int, FoldResult] = {}
+        if resume and not self._checkpoint_dir:
+            raise ValueError("Specify a checkpoint directory to resume")
+        identity = _identity(self, portfolio_data) if self._checkpoint_dir else None
         if resume and self._checkpoint_dir:
-            completed_results = load_checkpoint(self._checkpoint_dir)
+            completed_results = load_checkpoint(
+                self._checkpoint_dir, identity=identity, folds=folds
+            )
             if completed_results and self._config.verbose:
                 logger.info(f"[WalkForward] Resumed {len(completed_results)} folds from checkpoint")
 
@@ -315,7 +326,7 @@ class WalkForwardEngine:
 
             if self._checkpoint_dir:
                 completed_results[fold.fold_id] = result
-                save_checkpoint(self._checkpoint_dir, completed_results)
+                save_checkpoint(self._checkpoint_dir, completed_results, identity=identity)
 
         wf_result = self._aggregate(fold_results)
 
@@ -342,6 +353,89 @@ class WalkForwardEngine:
         return wf_result
 
     # ── Aggregation ───────────────────────────────────────────────────
+
+    def _continuous_account(
+        self, folds: list[FoldResult]
+    ) -> tuple[pd.Series, pd.Series, dict[str, Any]] | None:
+        """Trade one daily equity book from cash to cash, including each switch."""
+        from backtester.execution.contract_spec import ContractSpec
+        from backtester.portfolio.accounting.ledger import build_weight_ledger
+        from backtester.portfolio.weight_cost import FixedBpsWeightCostModel
+
+        if not folds or self.mode != "per_fold_refit":
+            return None
+        first = folds[0]._replay
+        if not first:
+            return None
+        columns = first["symbols"]
+        previous = pd.Timestamp(first["base"])
+        seed = previous
+        prior = first["prices"][0]
+        prices = [pd.DataFrame([prior], index=[seed], columns=columns)]
+        targets = [pd.DataFrame(0.0, index=[seed], columns=columns)]
+        for fold in folds:
+            part = fold._replay
+            dates = fold.oos_returns.index
+            if (
+                not part
+                or dates.empty
+                or pd.Timestamp(part["base"]) != previous
+                or part["prices"][0] != prior
+                or dates[0] <= previous
+                or any(part[k] != first[k] for k in ("symbols", "price_basis", "bps", "minimum"))
+            ):
+                return None
+            previous = dates[-1]
+            prior = part["prices"][-1]
+            prices.append(pd.DataFrame(part["prices"][1:], index=dates, columns=columns))
+            targets.append(pd.DataFrame(part["weights"], index=dates, columns=columns))
+        px = pd.concat(prices, verify_integrity=True)
+        weights = pd.concat(targets, verify_integrity=True)
+        # The final close liquidates the carried holdings after that day's return.
+        weights.iloc[-1] = 0.0
+        gross = (weights.shift(1) * px.pct_change(fill_method=None)).sum(axis=1)
+        flags = pd.Series(True, index=px.index)
+        flags.iloc[0] = False
+        account, details, _ = build_weight_ledger(
+            actual_weights=weights,
+            prices=px,
+            portfolio_returns=gross,
+            initial_capital=self._initial_capital,
+            rebalance_flags=flags,
+            cost_model=FixedBpsWeightCostModel(first["bps"], first["minimum"]),
+            contract_spec_resolver=ContractSpec.equity,
+        )
+        if (
+            not account.nav.index.equals(px.index)
+            or account.nav.le(0).any()
+            or account.cash.lt(-1e-7).any()
+            or account.positions.iloc[-1].ne(0).any()
+            or abs(account.nav.iloc[-1] - account.cash.iloc[-1]) > 1e-7
+        ):
+            return None
+        r = account.nav.pct_change(fill_method=None).iloc[1:]
+        nav = account.nav.iloc[1:] / account.nav.iloc[0]
+        for series in (r, nav):
+            series.attrs.update(base=seed, oos_aggregation="continuous_account")
+        return (
+            r,
+            nav,
+            dict(
+                costs=float(details.total_cost.sum()),
+                cash=float(account.cash.iloc[-1]),
+                sessions=len(r),
+                price_basis=first["price_basis"],
+                bps=first["bps"],
+                transitions=[
+                    dict(
+                        date=fr.oos_returns.index[0].isoformat(),
+                        cost=float(details.total_cost.loc[fr.oos_returns.index[0]]),
+                    )
+                    for fr in folds
+                ],
+                liquidation=float(details.total_cost.iloc[-1]),
+            ),
+        )
 
     def _aggregate(self, fold_results: list[FoldResult]) -> WalkForwardResult:
         """Build WalkForwardResult from completed fold results."""
@@ -371,11 +465,16 @@ class WalkForwardEngine:
             )
 
         # Composite metrics from concatenated returns
-        diagnostic_only = (
-            aggregation == "synthetic_overlap_mean"
-            or bool(failed_folds)
-            or (self.mode == "per_fold_refit" and len(ok_folds) > 1)
+        proof = (
+            self._continuous_account(ok_folds)
+            if not failed_folds and aggregation == "concatenated_windows"
+            else None
         )
+        diagnostic_only = proof is None
+        evidence = None
+        if proof is not None:
+            oos_returns, oos_nav, evidence = proof
+            aggregation = "continuous_account"
         if diagnostic_only:
             all_warnings.append(
                 "Independent folds are diagnostic only. No verified continuous ledger."
@@ -549,6 +648,7 @@ class WalkForwardEngine:
                 "risk_free_rate": self._risk_free_rate,
                 "oos_aggregation": aggregation,
                 "n_folds": len(fold_results),
+                "continuous_account": evidence,
                 "oos_sharpe": composite["sharpe"],
                 "fold_fingerprints": [fr.fingerprint for fr in fold_results],
             },
@@ -560,6 +660,7 @@ class WalkForwardEngine:
             folds=fold_results,
             config_dict=self._config.to_dict(),
             oos_aggregation=aggregation,
+            continuous_account=evidence,
             risk_free_rate=self._risk_free_rate,
             oos_sharpe=composite["sharpe"],
             oos_cagr=composite["cagr"],

@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 from typing import Literal
 
-from backtester.research.audit import append_record, fingerprint
+from backtester.research.audit import _configuration, append_record, fingerprint
 from backtester.version import __version__
 
 
@@ -40,6 +40,7 @@ def record_experiment(
         raise ValueError("Invalid trial status")
     if any(not re.fullmatch("[a-f0-9]{64}", v) for v in [source_sha256, *inputs.values()]):
         raise ValueError("Expected SHA-256 fingerprints")
+    configuration = _configuration(configuration)
     return append_record(
         ledger,
         run_id,
@@ -48,6 +49,7 @@ def record_experiment(
             family=family,
             engine=__version__,
             source_sha256=source_sha256,
+            configuration=configuration,
             configuration_sha256=fingerprint(configuration),
             inputs=inputs,
             outcome=outcome,

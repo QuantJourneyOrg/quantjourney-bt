@@ -98,6 +98,7 @@ def simulate(
     deferred: list[dict[str, Any]] | None = None,
     records: list[Any] | None = None,
     expected_open_volume_fraction: float = 1.0,
+    continuous_account: bool = False,
 ) -> tuple[Any, list[Any], int]:
     """Submit long-only targets at quarter end. Use the existing next-open ledger."""
     if not capital.is_finite() or capital <= 0 or multiplier < 1:
@@ -119,6 +120,12 @@ def simulate(
         )
         + 1
     )
+    if continuous_account:
+        if len(dates) < 2:
+            raise ValueError("Missing decision before the final open")
+        targets = targets.copy()
+        targets.iloc[-2:] = 0.0
+        change = np.union1d(change, [len(dates) - 1])
     if study.schedule != "BQS" or study.fill_at_price != "open":
         raise ValueError("This adapter requires quarterly weights and next-open execution")
     if impact is not None:
@@ -166,6 +173,10 @@ def simulate(
         on_fill=executor.on_fill,
         on_bar=on_bar,
     )
+    if continuous_account and (
+        engine.pending_orders or result.positions.iloc[-1].abs().gt(1e-10).any()
+    ):
+        raise ValueError("The final open left orders or positions in the account")
     if records is not None:
         records.append(result)
     if deferred is not None:

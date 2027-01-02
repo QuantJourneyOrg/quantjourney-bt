@@ -12,6 +12,8 @@ Copyright (c) 2026 QuantJourney.
 Licensed under the Apache License 2.0.
 """
 
+import hashlib
+import inspect
 import json
 import logging
 import math
@@ -20,7 +22,13 @@ import os
 import platform
 import sys
 import time
+from collections.abc import Mapping
+from dataclasses import fields, is_dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
+from enum import Enum
+from functools import lru_cache
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +41,190 @@ try:
     from backtester.utils.logger import logger
 except Exception:
     logger = logging.getLogger("backtester")
+
+
+@lru_cache(maxsize=1)
+def _versions() -> dict[str, str]:
+    versions = {"python": platform.python_version(), "quantjourney-bt": BACKTESTER_VERSION}
+    for name in (
+        "numpy",
+        "pandas",
+        "scipy",
+        "quantjourney-ti",
+        "optuna",
+        "pyarrow",
+        "pydantic",
+        "httpx",
+        "requests",
+        "matplotlib",
+        "seaborn",
+        "python-dateutil",
+        "questionary",
+        "rich",
+        "psutil",
+    ):
+        try:
+            versions[name] = version(name)
+        except PackageNotFoundError:
+            continue
+    return versions
+
+
+def _evidence(value: Any) -> Any:
+    """Use stable input values. Never dump a live model or transport object."""
+    if isinstance(value, Enum):
+        return _evidence(value.value)
+    if isinstance(value, (Decimal, datetime, pd.Timedelta)):
+        return str(value)
+    if isinstance(value, (pd.DataFrame, pd.Series)):
+        return {
+            "sha256": hashlib.sha256(
+                value.to_csv(float_format="%.17g", lineterminator="\n").encode()
+            ).hexdigest()
+        }
+    if isinstance(value, (np.ndarray, pd.Index)):
+        return _evidence(value.tolist())
+    if isinstance(value, np.generic):
+        return _evidence(value.item())
+    if isinstance(value, Mapping):
+        return {str(k): _evidence(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_evidence(v) for v in value]
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    from backtester.risk.base import RiskModelChain
+
+    kind = f"{type(value).__module__}.{type(value).__qualname__}"
+    if isinstance(value, RiskModelChain):
+        return dict(model=kind, parameters=_evidence(value._models))
+    if is_dataclass(value) and not isinstance(value, type):
+        return dict(
+            model=kind,
+            parameters={
+                f.name: _evidence(getattr(value, f.name))
+                for f in fields(value)
+                if f.init and not f.name.startswith("_")
+            },
+        )
+    return dict(model=kind, parameters="undeclared")
+
+
+def _manifest(model: Any, metadata: dict[str, Any]) -> dict[str, Any]:
+    from backtester.research.audit import _configuration, fingerprint
+
+    data = getattr(model, "_api_response", None) or {}
+    local = metadata.get("local_data") or {}
+    payload = {
+        k: data[k]
+        for k in (
+            "prices",
+            "metrics",
+            "parameters",
+            "nav",
+            "fundamentals",
+            "instrument_names",
+            "instrument_specs",
+            "contract_specs",
+        )
+        if k in data
+    }
+    dataset = local.get("sha256")
+    if not dataset and payload:
+        try:
+            dataset = fingerprint(payload)
+        except (ValueError, TypeError):
+            dataset = fingerprint(_evidence(payload))
+    if not dataset:
+        source = getattr(getattr(model, "instruments_data", None), "prices", None)
+        if isinstance(source, pd.DataFrame):
+            dataset = _evidence(source)["sha256"]
+    try:
+        code = inspect.getsource(type(model))
+        path = inspect.getsourcefile(type(model))
+        if path and Path(path).is_file():
+            code = Path(path).read_text(encoding="utf-8")
+        source_sha256 = hashlib.sha256(code.encode()).hexdigest()
+    except (OSError, TypeError):
+        source_sha256 = None
+    engine = getattr(model, "fill_engine", None)
+    events = getattr(model, "equity_events", None)
+    membership = getattr(model, "_membership", None)
+    if membership is None:
+        membership = getattr(events, "membership", None)
+    universe = {
+        "instruments": metadata["instruments"],
+        "membership": _evidence(membership),
+        "expected_sessions": _evidence(getattr(model, "expected_sessions", None)),
+    }
+    settings = {
+        k: metadata[k]
+        for k in (
+            "price_basis",
+            "membership",
+            "units",
+            "max_stale_exposure",
+            "cost_profile",
+            "bps",
+            "cash_buffer",
+            "gross_scaler",
+            "allow_leverage",
+            "allow_unlimited_margin",
+            "weight_execution",
+            "fill_at",
+            "max_position_size",
+            "volume_participation",
+            "execution_mode",
+            "backtest_period",
+            "initial_capital",
+            "risk_free_rate",
+            "strategy_name",
+            "strategy_type",
+            "base_currency",
+            "granularity",
+            "cash_yield_annual",
+            "transport",
+            "data_source",
+            "benchmark",
+        )
+    }
+    settings.update(
+        fundamentals=getattr(getattr(model, "_fundamental_data", None), "digest", None),
+        max_data_age_days=getattr(model, "_age", getattr(model, "_max_data_age_days", None)),
+        external_observations=getattr(
+            getattr(model, "_observation_data", None), "metadata", {}
+        ).get("sha256"),
+        seed=getattr(model, "seed", None),
+        strategy_parameters=getattr(model, "strategy_parameters", {}),
+        risk_free_rate_source=getattr(model, "_risk_free_rate_source", None),
+        QJ_SAMPLE_DATA=getattr(model, "_sample_override", False),
+        funding_profile=metadata["funding_profile"],
+        risk_model=getattr(model, "_risk_model", None),
+        rebalance_policy=getattr(model, "_rebalance_policy", None),
+        equity_events=events,
+        benchmark_returns=getattr(model, "_benchmark_returns", None),
+    )
+    for k in (
+        "funding_policy",
+        "min_trade_value",
+        "weight_cost_model",
+        "financing",
+        "indicators_config",
+        "contract_specs",
+    ):
+        settings[k] = getattr(model, k, None)
+    for k in ("commission", "slippage", "volume_lookback", "expected_open_volume_fraction"):
+        settings[k] = getattr(engine, k, None)
+    config = _configuration(_evidence(settings))
+    return dict(
+        source_sha256=source_sha256,
+        dataset_sha256=dataset,
+        universe_sha256=fingerprint(universe),
+        configuration=config,
+        configuration_sha256=fingerprint(config),
+        dependencies=_versions().copy(),
+    )
 
 
 class ReportingMixin:
@@ -140,6 +332,7 @@ class ReportingMixin:
             metadata_folder.mkdir(parents=True, exist_ok=True)
 
             metadata = self._build_run_metadata()
+            self._run_manifest = metadata["manifest"]
             metadata_seconds = time.perf_counter() - metadata_started
             timings = dict(metadata.get("timings_seconds") or {})
             timings["metadata_seconds"] = metadata_seconds
@@ -213,7 +406,7 @@ class ReportingMixin:
         opening = None
         if isinstance(positions, pd.DataFrame):
             opening = int((~positions.ne(0).any(axis=1).cummax()).sum())
-        return {
+        metadata = {
             "initial_cash_sessions": opening,
             "units": "raw" if getattr(self, "price_basis", None) == "raw" else "adjusted",
             "cost_profile": getattr(self, "cost_profile", None),
@@ -278,6 +471,9 @@ class ReportingMixin:
                 "end": getattr(period, "end", None),
             },
             "data_source": getattr(self, "_source", None),
+            "membership": "dated"
+            if getattr(self, "_membership", None) is not None
+            else "unverified_fixed_universe",
             "local_data": getattr(self, "_local_data_metadata", None),
             "granularity": getattr(self, "_granularity", None),
             "execution_mode": getattr(self, "execution_mode", None),
@@ -311,6 +507,8 @@ class ReportingMixin:
             "run_started_at": getattr(self, "_run_started_at", None),
             "metadata_generated_at": datetime.now(UTC).isoformat(),
         }
+        metadata["manifest"] = _manifest(self, metadata)
+        return metadata
 
     # ─────────────────────────────────────────────────────────────────
     # Blotter Utilities

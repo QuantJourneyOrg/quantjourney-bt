@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -156,6 +157,9 @@ class RunResult:
         self._model = model
         self._account = model.portfolio_data
         self._started = model._run_started_at
+        self._manifest = deepcopy(
+            getattr(model, "_run_manifest", None) or model._build_run_metadata()["manifest"]
+        )
 
     def _nav(self, *, before: pd.Timestamp | None = None) -> pd.Series:
         if (
@@ -308,6 +312,7 @@ class RunResult:
                 )
         evidence: dict[str, Any] = dict(
             metadata=dict(
+                manifest=deepcopy(self._manifest) if cut is None else None,
                 risk_diagnostics=getattr(model, "_risk_diagnostics", {}) if cut is None else {},
                 limit_violations={
                     k: v
@@ -317,6 +322,9 @@ class RunResult:
                 annualization={"basis": "calendar", "minimum_sessions": 20},
                 strategy=model.strategy_name,
                 price_basis=model.price_basis,
+                membership="dated"
+                if getattr(model, "_membership", None) is not None
+                else "unverified_fixed_universe",
                 cost_profile=model.cost_profile,
                 allow_leverage=model.allow_leverage,
                 allow_unlimited_margin=model.allow_unlimited_margin,

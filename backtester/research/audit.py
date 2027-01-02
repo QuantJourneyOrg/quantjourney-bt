@@ -56,18 +56,42 @@ def _read(stream: BinaryIO) -> list[dict[str, Any]]:
     return rows
 
 
-def verify(path: Path, *, checkpoint: str | None = None) -> list[dict[str, Any]]:
+class _VerifiedRows(list[dict[str, Any]]):
+    def __init__(self, rows: list[dict[str, Any]], anchored: bool):
+        super().__init__(rows)
+        self.status = "anchored" if anchored else "unanchored"
+
+
+def _configuration(value: Any) -> Any:
+    """Accept only explicit JSON configuration, never an ambient process environment."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str) or re.search(
+                r"password|secret|token|credential|api[-_]?key|authorization|cookie|email|private[-_]?key",
+                key,
+                re.I,
+            ):
+                raise ValueError("Invalid configuration key or credential in parameters")
+            _configuration(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _configuration(item)
+    return json.loads(canonical(value))
+
+
+def verify(path: Path, *, checkpoint: str | None = None) -> _VerifiedRows:
     """Compare the exact chain tip to a separately retained hash when available."""
     with _locked(path, False) as stream:
         rows = _read(stream)
     if not rows or (checkpoint is not None and rows[-1]["sha256"] != checkpoint):
         raise ValueError("Missing or unexpected ledger tip")
-    return rows
+    return _VerifiedRows(rows, checkpoint is not None)
 
 
 def append_record(path: Path, run_id: str, data: dict[str, Any]) -> str:
     if not re.fullmatch(r"[a-zA-Z0-9._-]{1,128}", run_id):
         raise ValueError("Expected an opaque run ID")
+    data = _configuration(data)
     with _locked(path, True) as stream:
         rows = _read(stream)
         if any(r["run_id"] == run_id for r in rows):

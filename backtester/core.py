@@ -50,7 +50,7 @@ from backtester.mixins.sdk_client import SDKClientMixin
 from backtester.portfolio._time import normalize_time_index_like
 from backtester.portfolio.accounting.cash_yield import annual_cash_rate
 from backtester.portfolio.config import resolve_risk_free_rate
-from backtester.portfolio.corporate_actions import EquityEvents
+from backtester.portfolio.corporate_actions import Action, EquityEvents
 from backtester.portfolio.financing import Financing
 from backtester.version import __version__ as BACKTESTER_VERSION
 
@@ -338,8 +338,12 @@ class Backtester(SDKClientMixin, ReportingMixin):
         strict_data_fetch: bool | None = None,
         cash_yield_annual: float = 0.0,
         risk_free_rate: float | None = None,
+        strategy_parameters: dict[str, Any] | None = None,
+        seed: int | None = None,
         allow_partial_data: bool = False,
         equity_events: EquityEvents | None = None,
+        membership: pd.DataFrame | Literal["unverified_fixed_universe"] | None = None,
+        terminal_proceeds: tuple[Action, ...] = (),
         financing: Financing | None = None,
         price_basis: Literal["raw", "split_adjusted", "total_return"] | None = None,
         cash_buffer: float | pd.Series = 0.05,
@@ -413,6 +417,39 @@ class Backtester(SDKClientMixin, ReportingMixin):
             )
 
         orders = execution_mode == "orders" or weight_execution == "orders"
+        if equity_events is not None and equity_events.membership is not None:
+            if membership is not None:
+                raise ValueError("Supply membership once")
+            membership = equity_events.membership
+        if (
+            membership is not None
+            and not isinstance(membership, pd.DataFrame)
+            and membership != "unverified_fixed_universe"
+        ):
+            raise ValueError("Invalid membership policy")
+        if (
+            "cross sectional" in strategy_type.lower().replace("-", " ").replace("_", " ")
+            and membership is None
+        ):
+            raise ValueError(
+                "Cross-sectional strategies require membership or unverified_fixed_universe"
+            )
+        self._membership = (
+            membership.copy(deep=True) if isinstance(membership, pd.DataFrame) else None
+        )
+        if self._membership is not None or terminal_proceeds:
+            if not orders:
+                raise ValueError(
+                    "Dated execution membership and terminal proceeds require raw orders"
+                )
+            if any(not isinstance(a, Action) or a.kind != "delist" for a in terminal_proceeds):
+                raise ValueError("terminal_proceeds requires delisting actions")
+            policy = equity_events or EquityEvents("raw")
+            equity_events = EquityEvents(
+                policy.price_basis,
+                tuple(policy.actions) + tuple(terminal_proceeds),
+                self._membership,
+            )
         if price_basis is None:
             price_basis = (
                 "raw" if equity_events is not None or financing is not None else "total_return"
@@ -522,7 +559,22 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.base_currency = base_currency
         self._return_weights: pd.DataFrame | None = None
         self.cash_yield_annual = annual_cash_rate(cash_yield_annual)
+        from backtester.research.audit import _configuration
+
+        if seed is not None and (type(seed) is not int or seed < 0):
+            raise ValueError("seed must be a non-negative integer")
+        if strategy_parameters is not None and not isinstance(strategy_parameters, dict):
+            raise ValueError("strategy_parameters requires a JSON object")
+        self.strategy_parameters = _configuration(strategy_parameters or {})
+        self.seed = seed
         self._risk_free_rate = resolve_risk_free_rate(risk_free_rate)
+        self._risk_free_rate_source = (
+            "parameter"
+            if risk_free_rate is not None
+            else "env"
+            if os.getenv("QJ_RF_RATE_ANNUAL")
+            else "default"
+        )
         self.initial_capital = float(initial_capital)
         self.instruments = [s.strip().upper() for s in (instruments or [])]
         if backtest_period is None:
@@ -2694,6 +2746,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         """
         total_started = time.perf_counter()
         self._timings = {}
+        self._run_manifest: dict[str, Any] | None = None
         logger.info(f"═══ Running Cloud Strategy: {self.strategy_name} ═══")
         self._run_started_at = datetime.now(UTC).isoformat()
         self._risk_diagnostics = {}

@@ -2,7 +2,7 @@
   "schema": 2,
   "context": {
     "config_sha256": "58319a2dcf443e8de2b5ae9fec1ceea84775dde58d8fe68107a8de85656c3783",
-    "lock_sha256": "00c62da466fc7b45d66054277d8f283608f74fa32e54db32ab5640419c187e2b",
+    "lock_sha256": "e46c25f70d1b98c434fb27a9859ae1dad12cc97da2199fa8c9877ff3557a6c2c",
     "packages": {
       "mypy": "2.2.0",
       "pandas-stubs": "2.3.3.260113",

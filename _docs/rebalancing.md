@@ -58,7 +58,20 @@ For a short or leveraged fast target, set `allow_leverage=True` explicitly.
 The engine warns that the fast account has no interest or stock loan costs.
 Use a [financed order account](financing.md) to measure these costs.
 
+## Policy checks in 0.23.0
+
+Use a positive calendar interval or set `frequency=None` for a policy that uses only triggers.
+Set `max_drawdown_trigger` to a value from minus one up to, but excluding, zero.
+Set a finite, non-negative `drift_threshold` for partial rebalancing.
+The policy rejects an invalid weekday, a negative threshold or an unknown action at construction.
+
+The O17 example submits purchases in order of decreasing momentum.
+The order matters when earlier orders reserve some of the available margin.
+Keep the same instrument order when equal scores occur.
+
 ## Changelog
+
+- 2027-01-02 — Document policy checks in the local candidate — ADR-431.
 
 - 2027-01-02 — Document weight scaling in the local candidate — ADR-431.
 

@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from backtester.execution.commission import CommissionConfig, FixedBpsCommission, TieredCommission
 from backtester.metrics.formatters import format_metric, format_metric_value_with_color
@@ -999,6 +1001,8 @@ def test_launcher_equity_events(mode, route, tmp_path):
     assert meta["price_basis"] == "raw"
     assert meta["financing_model"] == "ACT/365 debit"
     assert meta["funding_profile"]["corporate_actions"] == "explicit"
+    settings = meta["manifest"]["configuration"]
+    assert settings["funding_profile"] == meta["funding_profile"]
     assert meta["local_data"]["price_basis"] == "raw"
 
 
@@ -1573,6 +1577,785 @@ def test_missing_execution_price_blocks_target_only(route):
     assert pd.Timestamp(gaps[0]["date"]) == dates[2]
 
 
+def test_audit_anchor_and_canonical_config(tmp_path):
+    from backtester.research.audit import fingerprint, verify
+    from backtester.research.experiments import record_experiment
+
+    path = tmp_path / "experiments.jsonl"
+    cfg = {"lookback": 42}
+    head = record_experiment(
+        path,
+        run_id="audit",
+        strategy="W05",
+        family="weights",
+        configuration=cfg,
+        inputs={"prices": fingerprint(1)},
+        source_sha256=fingerprint(2),
+        outcome="rejected",
+        artifacts={},
+        trials={},
+    )
+    assert verify(path).status == "unanchored"
+    rows = verify(path, checkpoint=head)
+    assert rows.status == "anchored" and rows[0]["data"]["configuration"] == cfg
+
+
+def test_manifest_reproduction_and_input_drift(monkeypatch):
+    from backtester.research.audit import fingerprint
+    from tests.unit.test_research_report import account
+
+    monkeypatch.setenv("QJ_RF_RATE_ANNUAL", "0.017")
+    a = account()
+    b = account()
+    m = a._model._build_run_metadata()["manifest"]
+    assert m == b._model._build_run_metadata()["manifest"]
+    pd.testing.assert_series_equal(a._account.net_asset_value, b._account.net_asset_value)
+    assert (
+        m["dataset_sha256"]
+        != account(scale=2)._model._build_run_metadata()["manifest"]["dataset_sha256"]
+    )
+    assert len(m["source_sha256"]) == len(m["universe_sha256"]) == 64
+    assert m["configuration_sha256"] == fingerprint(m["configuration"])
+    cfg = m["configuration"]
+    assert cfg["risk_free_rate_source"] == "env" and cfg["risk_free_rate"] == 0.017
+    assert cfg["cash_buffer"] == 0.05 and cfg["max_stale_exposure"] == 0
+    assert cfg["price_basis"] == "total_return"
+    assert cfg["bps"] == 1 and cfg["weight_execution"] == "fast"
+    assert "pandas" in m["dependencies"]
+
+
+def test_sample_override_manifest(monkeypatch):
+    import asyncio
+
+    from backtester import Backtester
+
+    monkeypatch.setenv("QJ_SAMPLE_DATA", "1")
+    bt = Backtester(
+        instruments=["AAPL"],
+        source="yfinance",
+        backtest_period=dict(start="2025-01-02", end="2025-06-02"),
+    )
+    asyncio.run(bt._fetch_market_data())
+    assert bt._source == "sample"
+    assert bt._build_run_metadata()["manifest"]["configuration"]["QJ_SAMPLE_DATA"]
+
+
+def test_manifest_parameters_and_secrets():
+    import asyncio
+    import json
+
+    from backtester import Backtester
+    from backtester.research.audit import fingerprint
+
+    opts = dict(
+        source="sample",
+        instruments=["AAPL"],
+        backtest_period=dict(start="2025-01-02", end="2025-06-02"),
+        strategy_parameters={"lookback": 50},
+        risk_free_rate=0.0123,
+        seed=7,
+        max_stale_exposure=0.1,
+    )
+    model = Backtester(**opts)
+    asyncio.run(model._fetch_market_data())
+    asyncio.run(model._process_market_data())
+    m = model._build_run_metadata()["manifest"]
+    assert m["configuration"]["seed"] == 7
+    assert m["configuration"]["max_stale_exposure"] == 0.1
+    assert m["configuration"]["strategy_parameters"] == opts["strategy_parameters"]
+    assert m["configuration"]["risk_free_rate_source"] == "parameter"
+    before = m["dataset_sha256"]
+    assert before and len(before) == 64
+    assert "api_key" not in json.dumps(m)
+    with pytest.raises(ValueError, match="credential"):
+        Backtester(**{**opts, "strategy_parameters": {"nested": {"api_key": "not-a-key"}}})
+    assert m["configuration_sha256"] == fingerprint(m["configuration"])
+
+
+def test_local_universe_never_certifies_membership():
+    from backtester.local_data import prepare_local_data
+
+    dates = pd.bdate_range("2026-01-05", periods=3, tz="UTC")
+    frame = pd.DataFrame(
+        dict(
+            date=dates, symbol="AAPL", open=10, close=10, high=10, low=10, adj_close=10, volume=100
+        )
+    )
+    with pytest.warns(RuntimeWarning, match="membership"):
+        panel = prepare_local_data(frame)
+    assert not panel["parameters"]["AAPL", "eligibility"].any()
+    assert panel["summary"]["membership"] == "unverified_fixed_universe"
+
+
+def test_local_universe_cross_section_explicit():
+    from backtester import Backtester
+
+    options = dict(
+        strategy_type="Cross-sectional", backtest_period=dict(start="2025-01-02", end="2025-06-02")
+    )
+    with pytest.raises(ValueError, match="membership"):
+        Backtester(**options)
+    model = Backtester(**options, membership="unverified_fixed_universe")
+    assert model._build_run_metadata()["membership"] == "unverified_fixed_universe"
+
+
+def test_dated_universe_and_terminal_proceeds(tmp_path):
+    import asyncio
+    from decimal import Decimal
+
+    from backtester import Backtester
+    from backtester.portfolio.corporate_actions import Action
+
+    dates = pd.bdate_range("2026-01-05", periods=6, tz="UTC")
+
+    def data(sym, t):
+        return pd.DataFrame(
+            dict(date=t, symbol=sym, open=10, close=10, high=10, low=10, adj_close=10, volume=10000)
+        )
+
+    bars = pd.concat([data("AAPL", dates[:4]), data("MSFT", dates[1:]), data("SPY", dates)])
+    membership = pd.DataFrame(
+        dict(
+            asset_id=["AAPL", "MSFT", "SPY"],
+            effective_from=[dates[0], dates[1], dates[0]],
+            effective_to=[dates[4], None, None],
+            knowledge_from=[dates[0] - pd.Timedelta(days=1)] * 3,
+            knowledge_to=[None] * 3,
+        )
+    )
+
+    class Portfolio(Backtester):
+        def _compute_orders(self, date, bars, current_positions, nav):
+            if date == dates[0]:
+                self.order_market("AAPL", 2)
+
+    model = Portfolio(
+        membership=membership,
+        terminal_proceeds=(Action("AAPL", dates[4], dates[3], "delist", Decimal("4")),),
+        execution_mode="orders",
+        price_basis="raw",
+        cost_profile="zero",
+        local_data=bars,
+        instruments=["AAPL", "MSFT", "SPY"],
+        initial_capital=100,
+        skip_analysis=True,
+        backtest_period=dict(start="2026-01-05", end="2026-01-12"),
+        reports_directory=str(tmp_path),
+    )
+    result = asyncio.run(model.run_strategy())
+    assert result._account.net_asset_value.tolist() == [100, 100, 100, 100, 88, 88]
+    assert not result._account.stale_mark_exposure["blocked"]
+    assert model.data.get_feature("eligibility").AAPL.tolist() == [
+        True,
+        True,
+        True,
+        True,
+        False,
+        False,
+    ]
+    assert not model.data.get_feature("eligibility").MSFT.iloc[0]
+    assert model._build_run_metadata()["membership"] == "dated"
+    assert asyncio.run(result.research()).data["metadata"]["membership"] == "dated"
+
+
+def test_manifest_contract_inputs_and_risk_chain_evidence():
+    import asyncio
+
+    from backtester import Backtester
+    from backtester.risk.base import RiskModelChain
+    from backtester.risk.position_limit import PositionLimitModel
+
+    bt = Backtester(
+        source="sample",
+        instruments=["AAPL"],
+        backtest_period=dict(start="2025-01-02", end="2025-06-02"),
+    )
+    asyncio.run(bt._fetch_market_data())
+    bt._risk_model = RiskModelChain([PositionLimitModel(max_weight=0.25)])
+    first = bt._build_run_metadata()["manifest"]
+    bt._api_response["instrument_specs"] = {"AAPL": {"quantity_step": "10"}}
+    bt._risk_model = RiskModelChain([PositionLimitModel(max_weight=0.35)])
+    second = bt._build_run_metadata()["manifest"]
+    assert first["dataset_sha256"] != second["dataset_sha256"]
+    assert first["configuration_sha256"] != second["configuration_sha256"]
+
+
+def test_immutable_research_manifest():
+    import asyncio
+
+    from tests.unit.test_research_report import account
+
+    result = account()
+    original = result._model._build_run_metadata()["manifest"]
+    result._model.seed = 101
+    report = asyncio.run(result.research())
+    assert report.data["metadata"]["manifest"] == original
+    report.data["metadata"]["manifest"]["configuration"]["seed"] = 102
+    assert asyncio.run(result.research()).data["metadata"]["manifest"] == original
+
+
+def test_local_ragged_outside_selection_errors():
+    from backtester.local_data import prepare_local_data
+
+    dates = pd.bdate_range("2026-01-05", periods=3, tz="UTC")
+    frame = pd.DataFrame(
+        dict(
+            date=dates,
+            symbol=["AAPL", "AAPL", "MSFT"],
+            open=10,
+            close=10,
+            high=10,
+            low=10,
+            adj_close=10,
+            volume=100,
+        )
+    )
+    members = pd.DataFrame(
+        dict(
+            asset_id=["AAPL", "MSFT"],
+            effective_from=[dates[0], dates[2]],
+            effective_to=[None, None],
+            knowledge_from=[dates[0] - pd.Timedelta(days=1)] * 2,
+            knowledge_to=[None, None],
+        )
+    )
+    with pytest.raises(ValueError, match="MSFT"):
+        prepare_local_data(frame, end="2026-01-06", membership=members)
+
+
+def test_sample_override_clears_on_retry(monkeypatch):
+    import asyncio
+
+    from backtester import Backtester
+
+    bt = Backtester(
+        instruments=["AAPL"],
+        source="yfinance",
+        backtest_period=dict(start="2025-01-02", end="2025-06-02"),
+    )
+    monkeypatch.setenv("QJ_SAMPLE_DATA", "1")
+    asyncio.run(bt._fetch_market_data())
+    monkeypatch.delenv("QJ_SAMPLE_DATA")
+
+    async def probe():
+        raise RuntimeError("called gateway")
+
+    monkeypatch.setattr(bt, "_get_sdk_client", probe)
+    with pytest.raises(RuntimeError, match="called gateway"):
+        asyncio.run(bt._fetch_market_data())
+    assert bt._source == "yfinance" and not bt._sample_override
+    assert not bt._api_response
+
+
+def test_observation_manifest_inputs():
+    from backtester import Backtester
+
+    model = Backtester(
+        instruments=["AAPL"],
+        source="sample",
+        backtest_period=dict(start="2025-01-02", end="2025-06-02"),
+    )
+
+    def digest(value, days):
+        model._observation_data = SimpleNamespace(metadata={"sha256": value})
+        model._max_data_age_days = days
+        return model._build_run_metadata()["manifest"]["configuration_sha256"]
+
+    assert len({digest("A", 5), digest("B", 5), digest("A", 6)}) == 3
+
+
+def test_direct_journal_guard(tmp_path):
+    from backtester.research.audit import append_record
+
+    with pytest.raises(ValueError, match="credential"):
+        append_record(tmp_path / "ledger.jsonl", "one", dict(configuration={"password": "fixture"}))
+    assert not (tmp_path / "ledger.jsonl").exists()
+
+
+def test_standalone_delisting_gap():
+    from decimal import Decimal
+
+    from backtester.local_data import prepare_local_data
+    from backtester.portfolio.corporate_actions import Action
+
+    dates = pd.bdate_range("2026-01-05", periods=3, tz="UTC")
+    frame = pd.DataFrame(
+        dict(
+            date=[dates[0], *dates],
+            symbol=["AAPL", "MSFT", "MSFT", "MSFT"],
+            open=10,
+            close=10,
+            high=10,
+            low=10,
+            adj_close=10,
+            volume=100,
+        )
+    )
+    event = Action("AAPL", dates[1], dates[0], "delist", Decimal("5"))
+    with pytest.warns(RuntimeWarning, match="membership"):
+        panel = prepare_local_data(frame, price_basis="raw", terminal_proceeds=(event,))
+    assert panel["prices"]["AAPL"]["close"].isna().sum() == 2
+    with pytest.raises(ValueError, match="missing bars"):
+        prepare_local_data(
+            frame,
+            price_basis="raw",
+            terminal_proceeds=(Action("AAPL", dates[2], dates[0], "delist", Decimal("5")),),
+        )
+
+
+def _refit_case(tmp_path, switch=True, step=1):
+    from backtester import Backtester
+    from backtester.portfolio.rebalance import RebalancePolicy
+    from backtester.walkforward.config import WalkForwardConfig
+    from backtester.walkforward.engine import WalkForwardEngine
+
+    dates = pd.bdate_range("2025-01-01", "2025-03-31", tz="UTC")
+    prices = pd.concat(
+        [
+            pd.DataFrame(
+                dict(
+                    date=dates,
+                    symbol=sym,
+                    open=100.0,
+                    high=100.0,
+                    low=100.0,
+                    close=100.0,
+                    adj_close=100.0,
+                    volume=100000,
+                )
+            )
+            for sym in ["AAPL", "MSFT"]
+        ]
+    )
+
+    class Fixed(Backtester):
+        def _compute_signals(self):
+            return self.instruments_data.get_feature("adj_close") * 0 + 1
+
+        def _compute_weights(self):
+            w = self.instruments_data.get_feature("adj_close") * 0
+            w[self.chosen] = 0.5
+            return w
+
+    def factory(fold, train_start, oos_end, **kwargs):
+        model = Fixed(
+            source="local",
+            local_data=prices,
+            initial_capital=100000,
+            instruments=["AAPL", "MSFT"],
+            cash_buffer=0,
+            backtest_period=dict(start=train_start, end=oos_end),
+            rebalance_policy=RebalancePolicy(frequency="D"),
+            execution_mode="weights",
+            skip_analysis=True,
+            save_text_reports=False,
+            save_portfolio_plots=False,
+            show_text_reports=False,
+            show_portfolio_plots=False,
+        )
+        model._reports_directory = str(tmp_path)
+        model.chosen = "MSFT" if switch and fold.fold_id else "AAPL"
+        return model
+
+    engine = WalkForwardEngine(
+        WalkForwardConfig(
+            train_months=1,
+            test_months=1,
+            step_months=step,
+            min_train_months=1,
+            purge_days=0,
+            verbose=False,
+        ),
+        backtester_factory=factory,
+    )
+    return engine, SimpleNamespace(net_asset_value=pd.Series(100.0, index=dates))
+
+
+def test_continuous_account_transition_and_exit(tmp_path):
+    import asyncio
+
+    engine, pdata = _refit_case(tmp_path)
+    result = engine.run(pdata)
+    assert all(f.fold_status == "ok" for f in result.folds), [
+        f.sanity_warnings for f in result.folds
+    ]
+    assert result.n_folds == 2
+    assert result.oos_aggregation == "continuous_account"
+    assert result.continuous_account["costs"] == pytest.approx(20, abs=0.01)
+    assert result.continuous_account["cash"] == pytest.approx(99980, abs=0.01)
+    assert result.oos_nav.iloc[-1] == pytest.approx(0.9998, abs=1e-7)
+    assert result.oos_returns.iloc[-1] < 0 and result.oos_returns.iloc[0] < 0
+    assert result.oos_returns.loc["2025-03-03"] < 0
+    assert np.isfinite(result.oos_sharpe)
+    other, pdata = _refit_case(tmp_path, False)
+    stable = asyncio.run(other.run_async(pdata))
+    assert stable.to_dict()["continuous_account"]["costs"] == pytest.approx(10, abs=0.01)
+    assert stable.oos_nav.iloc[-1] > result.oos_nav.iloc[-1]
+
+
+def test_continuous_account_required_even_for_one_refit():
+    from backtester.walkforward.config import WalkForwardConfig
+    from backtester.walkforward.engine import WalkForwardEngine
+    from backtester.walkforward.folds.base import Fold
+    from backtester.walkforward.runner import FoldRunner
+
+    dates = pd.bdate_range("2020-01-01", periods=100)
+    nav = pd.Series(100 + np.sin(np.arange(100)), index=dates)
+    fold = Fold(0, "rolling", dates[0], dates[49], dates[50], dates[-1], dates[49], None, None)
+    fr = FoldRunner(fold, SimpleNamespace(net_asset_value=nav)).run()
+    for factory in (None, lambda: None):
+        result = WalkForwardEngine(WalkForwardConfig(), backtester_factory=factory)._aggregate([fr])
+        assert np.isnan(result.oos_sharpe)
+        assert result.sharpe_ci_5pct is None and result.deflated_sharpe is None
+        assert result.continuous_account is None
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"max_drawdown_trigger": 0.1},
+        {"max_drawdown_trigger": 0},
+        {"max_drawdown_trigger": -1.1},
+        {"drift_threshold": -0.1},
+        {"tracking_error_threshold": np.nan},
+        {"partial_rebalance": True},
+        {"frequency": "bad"},
+        {"frequency": "0D"},
+        {"frequency": "-2D"},
+        {"weekday": 7},
+    ],
+)
+def test_policy_fails_at_construction(kw):
+    from backtester.portfolio.rebalance import RebalancePolicy
+
+    with pytest.raises(ValueError):
+        RebalancePolicy(**kw)
+
+
+@pytest.mark.parametrize("n", [0, -1, True, 0.5])
+def test_step_months_fails(n):
+    from backtester.walkforward.config import WalkForwardConfig
+
+    with pytest.raises(ValueError, match="step_months"):
+        WalkForwardConfig(step_months=n)
+
+
+def test_capped_cartesian_grid(monkeypatch):
+    from backtester.walkforward.optimization import grid
+
+    model = grid.GridSearchOptimizer(
+        {"a": list(range(25)), "b": list(range(10))}, max_combinations=10, seed=8
+    )
+
+    def unsafe(*args):
+        raise AssertionError("built the discarded grid")
+
+    monkeypatch.setattr(grid.itertools, "product", unsafe)
+    import random
+
+    assert model._build_combos()[1] == random.Random(8).sample(
+        [(i, j) for i in range(25) for j in range(10)], 10
+    )
+    larger = grid.GridSearchOptimizer(
+        {str(i): list(range(100)) for i in range(14)}, max_combinations=5, seed=8
+    )
+    assert len(set(larger._build_combos()[1])) == 5
+    with pytest.raises(ValueError):
+        grid.GridSearchOptimizer({"x": [1, 2]}, max_combinations=0)
+
+
+def test_checkpoint_resume_validates_account_and_payload(tmp_path, monkeypatch):
+    import json
+
+    from backtester.walkforward.runner import FoldRunner
+
+    engine, pdata = _refit_case(tmp_path)
+    engine._checkpoint_dir = str(tmp_path)
+    original = engine.run(pdata)
+
+    def no_run(*args):
+        raise AssertionError("completed folds must not run again")
+
+    monkeypatch.setattr(FoldRunner, "run", no_run)
+    restored = engine.run(pdata, resume=True)
+    pd.testing.assert_series_equal(restored.oos_returns, original.oos_returns)
+    assert restored.to_dict() == original.to_dict()
+    changed = pdata.net_asset_value.copy()
+    changed.iloc[15] += 1
+    with pytest.raises(ValueError, match="checkpoint"):
+        engine.run(SimpleNamespace(net_asset_value=changed), resume=True)
+    file = tmp_path / "wf_checkpoint.json"
+    payload = json.loads(file.read_text())
+    payload["0"]["oos_sharpe"] = 2000.0
+    file.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="checkpoint"):
+        engine.run(pdata, resume=True)
+
+
+def test_study_short_history():
+    from backtester.research.validation import summary
+
+    result = summary(
+        pd.Series([100.0, 105.0, 110.25], index=pd.bdate_range("2025-01-02", periods=3)), [], 0
+    )
+    assert result["cagr"] is None
+    assert "20" in result["reason"]
+
+
+@settings(max_examples=35, deadline=None, derandomize=True)
+@given(
+    st.lists(
+        st.tuples(st.integers(1, 5), st.integers(1, 50), st.booleans(), st.integers(-15, 15)),
+        min_size=2,
+        max_size=14,
+    )
+)
+def test_invariant_account_and_turnover(trades):
+    from decimal import Decimal
+
+    from backtester.execution.contract_spec import ContractSpec
+    from backtester.execution.order_types import Fill, OrderSide, OrderStatus
+    from backtester.portfolio.accounting.ledger import PortfolioLedger
+    from backtester.research.validation import summary
+
+    book = PortfolioLedger(
+        initial_cash=100000, instruments=["AAPL"], contract_spec_resolver=ContractSpec.equity
+    )
+    cash = Decimal("100000")
+    units = Decimal(0)
+    one_way = Decimal(0)
+    fills = []
+    dates = pd.bdate_range("2025-01-02", periods=len(trades) + 1, tz="UTC")
+    nav = [100000.0]
+    for i, (qty, price, buy, claim) in enumerate(trades):
+        book.receivable = claim
+        before = Decimal(str(book.mark_to_market({"AAPL": price})[0]))
+        amount = Decimal(qty * price)
+        signed = Decimal(qty if buy else -qty)
+        for part in (1, 2):
+            fill = Fill(
+                str(i),
+                "AAPL",
+                OrderSide.BUY if buy else OrderSide.SELL,
+                qty,
+                price,
+                commission=0.25,
+                timestamp=dates[i + 1],
+                order_status=OrderStatus.PARTIAL if part == 1 else OrderStatus.FILLED,
+                remaining_qty=qty if part == 1 else 0,
+                pre_trade_nav=before,
+                traded_notional=amount,
+            )
+            fills.append(fill)
+            recorded = book.apply_fill(fill)
+            assert recorded.trade_notional == amount
+            cash -= signed * price + Decimal("0.25")
+            units += signed
+            value, positions = book.mark_to_market({"AAPL": price})
+            assert value == cash + units * price + claim
+            assert positions["AAPL"] == units * price
+            assert book.cash == cash
+            one_way += amount / (2 * before)
+            before = Decimal(str(value))
+        nav.append(value)
+    result = summary(pd.Series(nav, index=dates), fills, 0)
+    assert result["turnover"] >= 0
+    assert result["turnover"] == pytest.approx(float(one_way * 252 / len(dates)))
+
+
+@settings(max_examples=60, derandomize=True)
+@given(
+    st.lists(
+        st.tuples(st.integers(-100, 100), st.integers(-200, 200), st.booleans()),
+        min_size=1,
+        max_size=20,
+    )
+)
+def test_invariant_frozen_cap(rows):
+    targets, held, mask = zip(*rows, strict=True)
+    desired = np.array(targets) / 1000
+    current = np.array(held) / 1000
+    available = np.array(mask)
+    out = RebalanceEngine._rebalance_with_frozen_unavailable(desired, current, available)
+    np.testing.assert_array_equal(out[~available], current[~available])
+    assert (np.abs(out[available]) <= np.abs(desired[available]) + 1e-12).all()
+    assert (out[available] * desired[available] >= 0).all()
+
+
+@settings(max_examples=25, derandomize=True, deadline=None)
+@given(st.integers(1, 10), st.integers(1, 150), st.integers(1, 150))
+def test_invariant_book_stale(gaps, first, last):
+    dates = pd.bdate_range("2025-01-02", periods=gaps + 2)
+    a = pd.Series(np.linspace(100, first, len(dates)), index=dates)
+    b = pd.Series([100.0, last], index=dates[[0, -1]])
+    book = StrategyBook({"a": a, "b": b}, {"a": 0.5, "b": 0.5}, initial_capital=100).run()
+    np.testing.assert_allclose(book.sleeve_units.b.iloc[:-1], 0.5, atol=1e-10)
+
+
+@settings(max_examples=24, derandomize=True, deadline=None)
+@given(st.lists(st.integers(0, 200), min_size=12, max_size=20))
+def test_invariant_erc_gross(levels):
+    dates = pd.bdate_range("2025-01-02", periods=len(levels))
+    r = pd.DataFrame(np.random.default_rng(42).normal(size=(len(dates), 2)), index=dates)
+    w = pd.DataFrame(np.asarray(levels)[:, None] * np.array([[0.004, 0.006]]), index=dates)
+    adjusted = RiskParityModel(lookback=5).adjust(w, r)
+    np.testing.assert_allclose(adjusted.abs().sum(axis=1), w.abs().sum(axis=1), atol=1e-12)
+
+
+def test_continuous_account_quarterly_final_open(tmp_path):
+    from decimal import Decimal
+
+    from backtester.portfolio.rebalance import RebalancePolicy
+    from backtester.research.validation import _continuous_quarterly
+
+    dates = pd.to_datetime(
+        ["2023-12-29", "2024-01-02", "2024-03-28", "2024-04-02", "2024-04-03"], utc=True
+    )
+    prices = pd.DataFrame(1.0, index=dates, columns=["A", "B"])
+    bars = {k: prices.copy() for k in ("open", "close", "high", "low", "volume")}
+    bars["close"].iloc[-1] = 0.5
+    bars["low"].iloc[-1] = 0.5
+    study = SimpleNamespace(
+        bars=bars,
+        policy=RebalancePolicy(frequency="BQS"),
+        study=SimpleNamespace(
+            initial_cash=Decimal(1000),
+            schedule="BQS",
+            fill_at_price="open",
+            commission_bps=1,
+            slippage_bps=0,
+        ),
+    )
+    a = prices.copy() * 0
+    a["A"] = 0.4
+    b = prices.copy() * 0
+    b["B"] = 0.4
+    result = _continuous_quarterly(
+        study, {"selected": [a.iloc[:3], b.iloc[2:]]}, dates[1:], tmp_path
+    )["selected"]
+    closed = result["continuous_account"]
+    assert closed["fills"] == 4 and closed["rejected"] == 0
+    assert 999.8 < float(closed["cash"]) < 999.9
+    assert float(closed["costs"]) == pytest.approx(1000 - float(closed["cash"]))
+    assert result["total"] < -0.15
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cap", [None, 0.2])
+async def test_continuous_account_monthly_final_close(tmp_path, cap):
+    from backtester.execution.contract_spec import ContractSpec
+    from backtester.portfolio.rebalance import RebalancePolicy
+    from backtester.portfolio.weight_cost import FixedBpsWeightCostModel
+    from backtester.research.validation import _continuous_monthly
+
+    dates = pd.bdate_range("2023-12-29", "2024-02-06", tz="UTC")
+
+    def factory(index, value):
+        async def run():
+            pass
+
+        def feature(*args):
+            return pd.DataFrame(
+                1.0 if args[-1] == "adj_close" else 0.4, index=index, columns=["AAPL"]
+            )
+
+        return SimpleNamespace(
+            run_strategy=run,
+            instruments_data=SimpleNamespace(get_feature=feature),
+            _cash_reserve=lambda d: pd.Series(0.0, index=d),
+            strategy_name="A",
+            _rebalance_limits=lambda prices: dict(max_position_size=cap),
+            _rebalance_policy=RebalancePolicy(frequency="BME"),
+            cash_yield_annual=0,
+            _compute_accounting_returns=lambda p: p.pct_change(fill_method=None).fillna(0),
+            initial_capital=1000,
+            weight_cost_model=FixedBpsWeightCostModel(total_bps=1),
+            _contract_spec=ContractSpec.equity,
+            base_currency="USD",
+        )
+
+    schedule = [dict(year=2024, test_start="2024-01-01", sessions=len(dates) - 1, value=20)]
+    spec = dict(base=20, warmup_sessions=1, parameter="lookback")
+    result = (await _continuous_monthly(factory, dates, schedule, spec, tmp_path))["selected"]
+    closed = result["continuous_account"]
+    assert float(closed["costs"]) > float(result["costs"]) > 0
+    assert float(closed["cash"]) + float(closed["costs"]) == pytest.approx(1000)
+    assert float(closed["costs"]) == pytest.approx(0.08 if cap is None else 0.04, rel=1e-4)
+
+
+_CHECKPOINT_FACTOR = 1
+
+
+def _checkpoint_strategy():
+    return _CHECKPOINT_FACTOR
+
+
+def test_checkpoint_identity_tracks_globals_blotter_and_strategy(tmp_path, monkeypatch):
+    from backtester.walkforward.persistence import _identity
+
+    engine, account = _refit_case(tmp_path)
+    engine._backtester_factory = _checkpoint_strategy
+    first = _identity(engine, account)
+    monkeypatch.setitem(globals(), "_CHECKPOINT_FACTOR", 2)
+    second = _identity(engine, account)
+    assert first != second
+    trades = pd.DataFrame({"quantity": [11]})
+    engine._blotter = SimpleNamespace(get_trades_dataframe=lambda: trades)
+    third = _identity(engine, account)
+    trades.iloc[0, 0] = 12
+    assert third != _identity(engine, account)
+    engine._base_config = {"custom": object()}
+    with pytest.raises(ValueError, match="checkpoint"):
+        _identity(engine, account)
+
+
+@pytest.mark.asyncio
+async def test_stale_study_excluded_before_ranking(tmp_path):
+    from backtester.research.validation import weight_windows
+
+    def factory(index, value):
+        async def run():
+            pass
+
+        nav = pd.Series([100 + i % 7 for i in range(len(index))], index=index)
+        return SimpleNamespace(
+            run_strategy=run,
+            portfolio_data=SimpleNamespace(
+                net_asset_value=nav, stale_mark_exposure={"blocked": True}
+            ),
+        )
+
+    with pytest.raises(ValueError, match="valuation"):
+        await weight_windows(
+            factory,
+            pd.bdate_range("2023-01-02", "2024-12-31", tz="UTC"),
+            dict(training_years=1, purge_sessions=5, base=1, values=[1, 2], warmup_sessions=21),
+            tmp_path,
+        )
+
+
+def test_o17_buys_in_momentum_order():
+    from strategies.example_orders_17_monthly_rotation_orders import MonthlyRotationOrders
+
+    symbols = ["AAPL", "MSFT", "SPY"]
+    ranked = list(reversed(list(set(symbols))))
+    dates = pd.bdate_range("2025-01-02", periods=2)
+    prices = pd.DataFrame([[100, 100, 100], [113, 108, 102]], index=dates, columns=ranked)
+    orders = []
+    model = SimpleNamespace(
+        instruments=symbols,
+        LOOKBACK=1,
+        TOP_N=3,
+        _last_month=None,
+        fill_engine=SimpleNamespace(submit=orders.append),
+        instruments_data=SimpleNamespace(get_feature=lambda key: prices),
+    )
+    MonthlyRotationOrders._compute_orders(
+        model, dates[-1], {s: SimpleNamespace(close=100) for s in symbols}, {}, 100000
+    )
+    assert [o.instrument for o in orders] == ranked
+
+
 def test_first_close_cannot_earn_first_return():
     dates = pd.bdate_range("2026-01-02", periods=2)
     sleeves = {"a": pd.Series([0.10, 0.10], dates)}
@@ -1611,3 +2394,26 @@ async def test_daily_raw_benchmark_at_close():
     assert r.attrs["benchmark_name"] == "SPY (raw close, price return)"
     bars = pd.date_range("2026-01-05 00:00", periods=2, freq="1h")
     assert (await get_benchmark_returns(bars, "SPY", sdk_client=Client())).isna().all()
+
+
+def test_checkpoint_tracks_bound_factory_state(tmp_path):
+    from backtester.walkforward.persistence import _identity
+
+    class Factory:
+        def __init__(self):
+            self.factor = 3
+
+        def create(self):
+            return self.factor * _CHECKPOINT_FACTOR
+
+    engine, account = _refit_case(tmp_path)
+    owner = Factory()
+    engine._backtester_factory = owner.create
+    first = _identity(engine, account)
+    owner.factor = 4
+    assert first != _identity(engine, account)
+    owner.factor = 3
+    assert first == _identity(engine, account)
+    owner.factor = object()
+    with pytest.raises(ValueError, match="checkpoint"):
+        _identity(engine, account)

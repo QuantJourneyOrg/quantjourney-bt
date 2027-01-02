@@ -1,6 +1,6 @@
 Tags: backtester, research-audit
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-448, ADR-449
 Repos: quantjourney-bt
 
@@ -67,7 +67,16 @@ Protect the directory and its backups. The journal stores readable JSON.
 
 [Writer and verifier](../backtester/research/audit.py) · [Truncation and edit tests](../tests/unit/test_research_audit.py)
 
+## Verification status in 0.23.0
+
+`verify(path)` returns a list of rows with `status="unanchored"`.
+Use `verify(path, checkpoint=trusted_tip)` to check the final hash. A match returns `status="anchored"`.
+A mismatch raises an error. Store the reference hash under separate control.
+The writer checks nested configuration keys before it opens the journal. Keep all credentials outside the record.
+
 ## Changelog
+
+- 2027-01-02 — Document verification status in the local candidate — ADR-431.
 
 - 2026-12-30 — Document local integrity checks in 0.18.0 — ff3841f.
 

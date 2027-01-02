@@ -177,6 +177,51 @@ class RebalancePolicy:
     #   recently" by penalising weight reductions for young positions.
     short_term_days: int = 252  #   Holding-period threshold (trading days).
 
+    def __post_init__(self) -> None:
+        if self.frequency is not None:
+            try:
+                offset = pd.tseries.frequencies.to_offset(self._normalize_freq(self.frequency))
+                if not isinstance(self.frequency, str) or offset is None or offset.n < 1:
+                    raise ValueError
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError(f"Unsupported rebalance frequency: {self.frequency!r}") from exc
+        if type(self.weekday) is not int or not 0 <= self.weekday <= 6:
+            raise ValueError("Invalid rebalance weekday")
+        trigger = self.max_drawdown_trigger
+        if trigger is not None and not -1 <= trigger < 0:
+            raise ValueError("max_drawdown_trigger must be negative and at least -1")
+        if self.max_drawdown_action not in ("flatten", "halve") or self.drift_type not in (
+            "absolute",
+            "relative",
+        ):
+            raise ValueError("Invalid drawdown action or drift type")
+        for value in (
+            self.drift_threshold,
+            self.tracking_error_threshold,
+            self.signal_change_threshold,
+            self.max_annual_turnover,
+            self.min_trade_size,
+        ):
+            if value is not None and (
+                isinstance(value, bool) or not np.isfinite(value) or value < 0
+            ):
+                raise ValueError("Rebalance thresholds must be finite and non-negative")
+        if self.partial_rebalance and self.drift_threshold is None:
+            raise ValueError("Partial rebalance requires a per-position drift threshold")
+
+    @staticmethod
+    def _normalize_freq(freq: str) -> str:
+        aliases = {
+            "BM": "BME",
+            "BQ": "BQE",
+            "BA": "BYE",
+            "BAS": "BYS",
+            "M": "ME",
+            "Q": "QE",
+            "Y": "YE",
+        }
+        return aliases.get(freq, freq)
+
     def __repr__(self) -> str:
         parts = [f"freq={self.frequency}"]
         if self.calendar_dates is not None:
@@ -1045,11 +1090,7 @@ class RebalanceEngine:
 
     # ── Private helpers ─────────────────────────────────────────────
 
-    @staticmethod
-    def _normalize_freq(freq: str) -> str:
-        """Map deprecated pandas freq aliases to modern equivalents."""
-        _LEGACY = {"BM": "BME", "BQ": "BQE", "BA": "BYE", "BMS": "BMS", "BQS": "BQS", "BAS": "BYS"}
-        return _LEGACY.get(freq, freq)
+    _normalize_freq = staticmethod(RebalancePolicy._normalize_freq)
 
     def _calendar_flags(self, dates: pd.DatetimeIndex) -> pd.Series:
         """Generate calendar-based rebalance flags."""

@@ -234,6 +234,12 @@ class SDKClientMixin:
                 raise ValueError("Local data currently supports USD equities only")
             selection = {
                 "price_basis": getattr(self, "price_basis", "total_return"),
+                "membership": getattr(self, "_membership", None),
+                "terminal_proceeds": tuple(
+                    a
+                    for a in getattr(getattr(self, "equity_events", None), "actions", ())
+                    if a.kind == "delist"
+                ),
                 "instruments": None if self._csv_config else self.instruments,
                 "start": None if self._csv_config else self.backtest_period.start,
                 "end": None if self._csv_config else self.backtest_period.end,
@@ -258,6 +264,11 @@ class SDKClientMixin:
             self._validate_data_completeness_response()
             return
 
+        if getattr(self, "_sample_override", False):
+            self._source = self._requested_source
+            self._sample_override = False
+            self._api_response = {}
+            self.dataset_id = self.session_id = None
         if self._source == "sample" or os.getenv("QJ_SAMPLE_DATA", "").strip().lower() in {
             "1",
             "true",
@@ -266,6 +277,9 @@ class SDKClientMixin:
         }:
             from backtester.sample_data import build_sample_bt_payload
 
+            self._requested_source: str = self._source
+            self._sample_override = self._source != "sample"
+            self._source = "sample"
             self._api_response = build_sample_bt_payload(
                 instruments=self.instruments,
                 start=self.backtest_period.start,

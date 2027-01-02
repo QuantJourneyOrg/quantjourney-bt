@@ -29,7 +29,8 @@ A passing test checks the specified case. It does not certify the full strategy 
 | C1 | Apply events and financing in the order accounts. Include unpaid claims in account value. | [Equity events](corporate-actions.md), [financing](financing.md) |
 | C2 | Declare the price basis. Check stale position values and rejected executions separately. | [Prices](local-csv.md), [valuation](data-validation.md), [reports](research-report.md) |
 | C3 | Set costs, margin and leverage. Retain the final account after insolvency. Settle futures in cash. | [Fees](transaction-costs.md), [accounting](portfolio-accounting.md), [contracts](contract-specifications.md) |
-| C4 | The complete manifest and checks of historical membership remain open for 0.23.0. | [Research evidence](research-audit.md) |
+| C4 | Check the input manifest, dated membership, terminal proceeds and the journal status. | [Research evidence](research-audit.md) |
+| D | Check portfolio invariants, the grid size, the checkpoint and the final sale. | [Walk-forward checks](walk-forward-validation.md), [policy](rebalancing.md) |
 
 ## Check the 0.21.1 source update
 
@@ -156,46 +157,81 @@ Check the other sections separately. The capacity checks and the random allocati
 | 0.21.1 | A | 672 | 17 |
 | 0.22.0 | B | 717 | 19 |
 | 0.22.0 | C, including the valuation checks | 768 | 23 |
+| 0.23.0 | C4, including the manifest | 782 | 95 |
+| 0.23.0 | D, including account continuity and restart checks | 811 | 98 |
 
 These counts describe the public source checkout. The stages use the project environment.
 The release checks also use a separate Python 3.11 environment with the minimum dependency versions.
-The package checks passed for the wheel and source distribution of each local candidate.
+The phase D statement coverage measurement was 75.76 percent. The minimum for CI is 75 percent.
 These results do not cover the private engine or the website.
 
-## Remaining checks before release
+## Catalogue checks
 
-- The 0.23.0 work includes a continuous account across refits, membership history and the run manifest.
-- Phase D requires invariant tests, a clean installation with minimum versions and catalogue comparisons.
-- Repeat the 18 December studies on their original data. Explain each headline change above one basis point.
-- Check the shared private engine and the website after the public engine checks.
+The reference engine used commit `0442b36`. Each comparison used the same saved prices, strategy source and parameters.
+The data sets have different end dates. The comparison uses the same dates for each pair.
+The 18 December study accounts matched the reference on every date.
+These checks cover the account paths. They do not repeat all parameter searches.
 
-## Reference checks for 0.21.1
+| Version | Entries checked | Comparable accounts | Changes above the threshold |
+|---|---:|---:|---|
+| 0.21.1 | 200 | 188 | W12 |
+| 0.22.0 | 200 | 103 | W12, O12, O13, O15, O16, O17 |
+| 0.23.0 | 200 | 103 | W12, O12, O13, O15, O16, O17 |
 
-The comparison used the 0.21.0 account paths from commit `0442b36`.
-It used the same saved inputs for each pair. The dates differ between strategies.
-Of 200 entries, 188 had comparable accounts. Twelve lacked input data.
-Only W12 changed by more than one basis point. Its total return changed from 285.12 percent to 188.86 percent.
-The first difference occurred on 4 April 2000. Partial rebalancing stopped transferring unused weights to other positions.
-The 18 December study accounts matched on every date. These checks do not repeat every parameter search.
-
-## Reference checks for 0.22.0
-
-The comparison uses unchanged inputs from 0.21.0. There are 103 comparable accounts.
-The 12 original data gaps remain. Another 64 configurations lack contract definitions.
-The remaining 21 require a financing or leverage decision.
+The threshold is one basis point for returns, annual growth, volatility and drawdown.
+For the Sharpe ratio and beta, the absolute threshold is 0.0001.
+Twelve entries lacked required data in all versions.
+From 0.22.0, 64 more entries needed contract definitions. Another 21 needed explicit financing or leverage settings.
+The checks did not assume equity terms or free financing for those entries.
 
 With explicit contract terms and leverage permission where necessary, 65 more accounts matched the reference on every date.
 Of these, 35 allowed free financing. These results do not estimate the cost of borrowing.
 Fourteen configurations still lacked contract terms. The local equity reader rejected six spot cryptocurrency configurations.
 The two checks covered 168 of 200 accounts. These counts exclude the original 12 data gaps.
 
-- W12 retains the change from 0.21.1.
-- O12, O13 and O15 use protection during the opening bar. Removing the margin cap did not change those paths.
-- O16 and O17 recovered the reference paths when the replay used the previous margin setting and a fixed submission order.
+- W12 kept unused target weights in cash after a partial rebalance.
+- O12, O13 and O15 used protection during the opening bar. Removing the margin cap did not change those new paths.
+- O16 and O17 reproduced the old paths with the old margin setting and a fixed submission order.
+- O17 also showed sensitivity to order priority. The 0.23.0 example submits purchases in momentum order.
 
-The 18 December study account histories matched. Keep the limits of each comparison with the result.
+## Release conditions
+
+- Check transition costs and final liquidation before you use a combined walk-forward score.
+- Phase D requires invariant tests, a clean installation with minimum versions and catalogue comparisons.
+- Keep the comparison results with the input hashes. Repeat the checks after each change to the calculations.
+- Check the shared private engine and the website after the public engine checks.
+
+## Reproduce a run in 0.23.0
+
+1. Set `membership` for cross-sectional selection. Use dated intervals or declare `"unverified_fixed_universe"`.
+2. Use raw orders for dated local data. Record each delisting in `terminal_proceeds`. Check [local input rules](local-csv.md).
+3. Pass explicit `strategy_parameters` and `seed`. Save the [run manifest](reporting.md) and each immutable input.
+4. Compare the configuration and input hashes before you compare account values. Check the source of the risk-free rate.
+5. Keep a separate checkpoint. Check the [verification status](research-audit.md) before you use the journal.
+
+## Release checks in 0.23.0
+
+| Stage | Change | What to check |
+|---|---|---|
+| 0.21.1 | Portfolio and risk corrections | Compare each position after a missing quote or partial rebalance. Check the book opening balance. |
+| 0.22.0 | Order protection, default costs, valuation and trial dates | Declare the price basis and each contract. Confirm the margin and financing assumptions. |
+| 0.23.0 | Input history, selection evidence and account continuity | Compare input hashes, membership, fold changes, final sale costs and cash. |
+
+For a position limit, separate a target violation from an existing position that cannot trade.
+For a strategy with simultaneous purchases, use a stable priority. The O17 example uses the momentum rank.
+Use the [account and checkpoint procedure](walk-forward-validation.md#continuous-account-and-checkpoint-checks-in-0230) before combining test periods.
+
+### Automated checks
+
+The test suite checks the accounting equation, turnover, stale valuations, position limits and gross risk exposure.
+The continuous integration workflow measures statement coverage for the `backtester` package. The minimum is 75 percent.
+Passing this check does not verify a data provider or an investment result.
 
 ## Changelog
+
+- 2027-01-02 — Document release checks in the local candidate — ADR-431.
+
+- 2027-01-02 — Document the inputs for a repeat run — ADR-431.
 
 - 2027-01-02 — Add the valuation limits, insolvency checks and phase C comparisons — ADR-431.
 

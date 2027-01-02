@@ -84,6 +84,7 @@ class FoldResult:
 
     # Cost sensitivity (optional)
     cost_sensitivity: dict[int, dict[str, float]] | None = None
+    _replay: dict[str, Any] | None = field(default=None, repr=False, compare=False)
 
     @property
     def pbo_candidate_oos(self) -> list[float] | None:
@@ -147,6 +148,7 @@ class WalkForwardResult:
     warnings: list[str] = field(default_factory=list)
     mode: str = "slice_diagnostics"
     oos_aggregation: str = "unspecified"
+    continuous_account: dict[str, Any] | None = None
     risk_free_rate: float | None = None
 
     # ── Derived properties ──
@@ -222,6 +224,7 @@ class WalkForwardResult:
             "rank_stability_reason": self.rank_stability_reason,
             "schema_version": "0.17.1",
             "oos_aggregation": self.oos_aggregation,
+            "continuous_account": self.continuous_account,
             "risk_free_rate": self.risk_free_rate,
             "rolling_rank_failure_rate": self.walk_forward_top_k_rank_failure_rate,
             "fingerprint": self.fingerprint,

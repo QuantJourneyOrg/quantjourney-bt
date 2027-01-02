@@ -50,7 +50,31 @@ Save the return value from `await strategy.run_strategy()` before you start anot
 Use [the research report](research-report.md) for execution comparisons, selection tests and a JSON export.
 This separate calculation also works when you turn off plots.
 
+## Run manifest in 0.23.0
+
+The `manifest` object in `run_metadata.json` records the inputs to the calculation.
+A hash is a value that identifies specific content. Keep the content with each hash.
+
+| Field | Evidence |
+|---|---|
+| `dataset_sha256` | Local file bytes, selected in-memory prices or the market fields in the gateway response |
+| `source_sha256` | Strategy source file when Python can read it |
+| `universe_sha256` | Symbol order, dated membership and supplied exchange calendars |
+| `configuration_sha256` | Canonical configuration, including costs, interest source, execution rules, risk controls and sample overrides |
+| `dependencies` | Engine, Python and installed library versions |
+
+The configuration includes `risk_free_rate_source`, `seed` and `strategy_parameters`.
+Supply the actual parameters. Use the declared seed in strategy code. The engine cannot control a custom random generator.
+An unavailable source hash or an undeclared custom model prevents full reproduction.
+The manifest and the account report use the same funding profile.
+Check the recorded borrowing terms and the treatment of dividends before you compare runs.
+Keep external code and all input files. The manifest does not contain copies of these files.
+The `yfinance` provider option uses the QJ gateway. The `transport` field identifies this route.
+The sample override applies to one fetch. Clearing `QJ_SAMPLE_DATA` restores the original provider on the next fetch.
+
 ## Changelog
+
+- 2027-01-02 — Document run manifest in the local candidate — ADR-431.
 
 - 2027-01-02 — Inspect a completed account in 0.21.0 — ADR-431.
 

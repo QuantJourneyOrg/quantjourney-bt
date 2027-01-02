@@ -84,6 +84,7 @@ async def main() -> None:
     strategy = FXCrossSectionalMomentum(
         **_credentials(),
         strategy_name="ExampleWeights24_FXCrossSectionalMomentum",
+        membership="unverified_fixed_universe",
         strategy_type="Market Neutral FX Proxy",
         initial_capital=500_000,
         cash_buffer=0.05,

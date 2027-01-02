@@ -1,5 +1,25 @@
 # QuantJourney Backtester Changelog
 
+## 0.23.0 - 2027-01-02
+
+- Record the input manifest, dated universe and terminal proceeds. Use the effective funding profile. Keep a separate status for journal verification.
+- Reset the sample override on each fetch. Include external observations and risk models in the configuration.
+- Carry compatible daily equity positions across refits. Include switching costs and the final sale. Keep incompatible folds diagnostic.
+- Verify saved folds against the input history, factory inputs, bound object state and settings. Apply grid limits before building combinations.
+- Apply position limits in monthly research. Exclude stale trial accounts from selection. Report the reason for missing short-period growth.
+- Submit purchases in the O17 example by momentum rank. Test accounting, risk and timing invariants. Require 75 percent statement coverage in CI.
+
+### Migration
+
+Use a positive `step_months` and a drift threshold for partial rebalancing.
+Use a new checkpoint directory for changed inputs. Check `continuous_account` before using a combined score.
+Check the closing cash balance separately from the marked account in monthly and quarterly studies.
+Declare dated membership or `membership="unverified_fixed_universe"` for cross-sectional strategies.
+Use raw orders for terminal proceeds. Check the [migration guide](_docs/migration.md).
+Keep the input manifest with the account. Check the effective risk-free rate and the data source.
+A local journal without an external checkpoint has status `unanchored`.
+Supply only non-sensitive parameters. The journal stores the configuration with its fingerprint.
+
 ## 0.22.0 - 2027-01-02
 
 - Identify the benchmark price basis on local charts.

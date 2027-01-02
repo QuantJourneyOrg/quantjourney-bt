@@ -63,4 +63,6 @@ jobs:
           python -m pip install -e ".[dev,data,wf,parquet]"
 
       - name: Tests
-        run: pytest -q
+        run: |
+          python -m coverage run --source=backtester -m pytest -q
+          python -m coverage report --precision=2 --fail-under=75

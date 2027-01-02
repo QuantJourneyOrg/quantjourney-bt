@@ -67,7 +67,41 @@ The synthetic mean of overlapping periods has no headline score, confidence inte
 Separate refits cannot prove that one account paid the cost of each switch.
 The report withholds the combined headline for these refits. Keep the individual fold results.
 
+## Continuous account and checkpoint checks in 0.23.0
+
+A fold is one training period and its subsequent test period.
+A combined score requires a single account across consecutive test periods.
+
+The daily adapter uses long-only USD equities with fixed basis point costs.
+It requires daily rebalancing, the same instruments, the same price basis and the same costs.
+The last price of each fold must match the next starting price.
+Each fold supplies actual targets. A series of account values alone is insufficient.
+The adapter starts in cash. It carries the holdings through each parameter change.
+It charges the change in positions and sells the remaining holdings at the last close.
+Check `continuous_account` for costs, changes at fold boundaries and the closing cash balance.
+
+Independent refits with overlaps, pending orders, financing or incompatible settings do not supply this proof.
+Keep those fold results for diagnosis. Do not rank the strategy from an average of overlapping returns.
+For a quarterly study, the final sale uses the last open. The instruction uses the preceding close.
+For a monthly study, the final sale uses the last close.
+The study keeps its original marked account for comparison. Check the separate `continuous_account` result for the final sale.
+The monthly replay applies the position limits and uses the benchmark for the tracking error rule.
+
+### Resume an interrupted calculation
+
+Set `checkpoint_dir` before the first run. Use `resume=True` with the same inputs.
+The engine stores completed folds in `wf_checkpoint.json`. Each saved row has a checksum.
+The check includes the fold dates, account history, supplied trades, model settings and identifiable factory inputs.
+A factory is the function that builds the strategy for a fold.
+For a bound factory method, the check includes the object state and the class attributes that the method reads.
+Use a function with explicit parameters if the object uses slots or contains values that the check cannot record.
+A changed input or a damaged checkpoint stops the restart. Use a new directory for changed inputs.
+A local checksum cannot certify an external service. Keep a fixed input snapshot for each study.
+Set `step_months` to a positive integer. The grid limit applies before the engine builds the parameter combinations.
+
 ## Changelog
+
+- 2027-01-02 — Document continuous account and checkpoint checks in the local candidate — ADR-431.
 
 - 2027-01-02 — Document trial and fold checks in the local candidate — ADR-431.
 

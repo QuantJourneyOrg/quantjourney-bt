@@ -1,6 +1,6 @@
 Tags: backtester, fundamentals, research, cross-sectional, FMP, EODHD
 Created: 2026-12-24
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (proposed execution and data constraints)
 Repos: quantjourney-bt
 
@@ -455,7 +455,17 @@ The first order reaches the open before the record is available.
 The second reaches the fourth session, after the strict receipt cutoff. It buys two shares.
 This test checks admission. It provides no historical constituent data.
 
+## Membership evidence in 0.23.0
+
+Set `strategy_type="Cross-sectional"` for a cross-sectional model.
+The launcher requires `membership`. Use the dated table for raw order execution.
+Use `membership="unverified_fixed_universe"` to declare a fixed selection with no historical evidence.
+This declaration permits a study. It does not remove selection bias. The research report shows this limitation.
+The launcher cannot identify an undeclared custom selection algorithm. Check the eligibility mask before you rank the instruments.
+
 ## Changelog
+
+- 2027-01-02 — Document membership evidence in the local candidate — ADR-431.
 
 - 2026-12-30 — Explain order membership and settlement — 6709812.
 

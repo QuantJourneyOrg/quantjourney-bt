@@ -103,6 +103,10 @@ class WalkForwardConfig:
         return self.embargo_pct
 
     def __post_init__(self) -> None:
+        if self.step_months is not None and (
+            type(self.step_months) is not int or self.step_months < 1
+        ):
+            raise ValueError("step_months must be a positive integer")
         if self.train_months < 1:
             raise ValueError("train_months must be >= 1")
         if self.test_months < 1:

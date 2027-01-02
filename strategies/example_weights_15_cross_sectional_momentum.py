@@ -70,6 +70,7 @@ async def main() -> None:
     strategy = CrossSectionalMomentum(
         **_credentials(),
         strategy_name="ExampleWeights15_CrossSectionalMomentum",
+        membership="unverified_fixed_universe",
         strategy_type="Market Neutral",
         initial_capital=100_000,
         cash_buffer=0.05,
