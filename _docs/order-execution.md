@@ -53,6 +53,8 @@ A gap through a stop uses the available opening price. Stop prices do not guaran
 A partial fill in a one-cancels-other pair reduces the quantity of the other order.
 A partial bracket exit leaves the unfilled entry active. Both exits cover the filled entry less all exits.
 Each new entry fill updates percentage levels from the average entry price.
+`stop_loss()` and `take_profit()` round calculated percentage prices to the nearest contract tick.
+An explicit price must already conform to the tick size.
 A full exit cancels the opposite leg and any unfilled entry.
 Each eligible bar counts toward expiry, including a bar with a partial fill.
 
@@ -70,7 +72,14 @@ Use an explicit gross leverage limit to control exposure independently.
 A raw account requires a close price column. In adjusted mode, a missing close column causes a warning.
 Inspect `risk_diagnostics` to see whether execution used `adj_close`.
 
+The simulator checks each bracket and counts risk decisions before it submits the batch.
+An invalid bracket or a missing or extra decision leaves the order queue unchanged.
+
 ## Changelog
+
+- 2027-01-02 — Describe batch validation before submission — ADR-431.
+
+- 2027-01-02 — Explain tick rounding for percentage exits — ADR-431.
 
 - 2027-01-02 — Document default margin in the local candidate — ADR-431.
 

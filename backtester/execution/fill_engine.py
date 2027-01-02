@@ -218,7 +218,6 @@ class FillEngine:
         bracket = order.bracket
         if bracket is None:
             raise ValueError("Bracket order requires a BracketSpec")
-        self._validate_bracket(bracket)
 
         # Entry order (market or limit)
         entry_type = OrderType.LIMIT if order.limit_price else OrderType.MARKET
@@ -1093,6 +1092,10 @@ class FillEngine:
         if order.order_type == OrderType.STOP_TRAIL_LIMIT:
             if order.trail_amount is None and order.trail_percent is None:
                 raise ValueError("STOP_TRAIL_LIMIT order requires trail_amount or trail_percent")
+        if order.order_type == OrderType.BRACKET:
+            if order.bracket is None:
+                raise ValueError("Bracket order requires a BracketSpec")
+            self._validate_bracket(order.bracket)
         self._normalize_tif(order)
 
     def _validate_bracket(self, bracket) -> None:

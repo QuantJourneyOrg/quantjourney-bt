@@ -1494,7 +1494,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         sl: float | None = None,
         stop_price: float | None = None,
         quantity: float | None = None,
-        **order_kwargs,
+        **order_kwargs: Any,
     ) -> str | None:
         """Attach a stop-loss order to the current position."""
         from backtester.execution import OrderType
@@ -1520,6 +1520,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             if entry is None:
                 raise ValueError(f"No average entry price available for {instrument}")
             stop_price = entry * (1.0 - float(stop_loss) if pos > 0 else 1.0 + float(stop_loss))
+            stop_price = self._contract_spec(instrument).round_price(stop_price)
         quantity_delta = -float(quantity) if pos > 0 else float(quantity)
         order_kwargs = dict(order_kwargs)
         self._oco_link_protective_exit(instrument, "stop_loss", order_kwargs)
@@ -1541,7 +1542,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         tp: float | None = None,
         limit_price: float | None = None,
         quantity: float | None = None,
-        **order_kwargs,
+        **order_kwargs: Any,
     ) -> str | None:
         """Attach a take-profit limit order to the current position."""
         from backtester.execution import OrderType
@@ -1569,6 +1570,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             limit_price = entry * (
                 1.0 + float(take_profit) if pos > 0 else 1.0 - float(take_profit)
             )
+            limit_price = self._contract_spec(instrument).round_price(limit_price)
         quantity_delta = -float(quantity) if pos > 0 else float(quantity)
         order_kwargs = dict(order_kwargs)
         self._oco_link_protective_exit(instrument, "take_profit", order_kwargs)

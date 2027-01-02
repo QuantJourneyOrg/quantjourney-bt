@@ -2,6 +2,9 @@
 
 ## 0.23.0 - 2027-01-02
 
+- Mark fold verdicts as unverified when the out-of-sample Sharpe ratio is missing, invalid or not finite. Include efficiency in the loss check.
+- Check each bracket and the number of risk decisions before submitting any part of a batch.
+- Round calculated percentage exits to the contract tick. Reject explicit prices between ticks.
 - Record the input manifest, dated universe and terminal proceeds. Use the effective funding profile. Keep a separate status for journal verification.
 - Reset the sample override on each fetch. Include external observations and risk models in the configuration.
 - Carry compatible daily equity positions across refits. Include switching costs and the final sale. Keep incompatible folds diagnostic.

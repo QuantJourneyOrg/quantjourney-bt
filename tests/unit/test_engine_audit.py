@@ -2417,3 +2417,117 @@ def test_checkpoint_tracks_bound_factory_state(tmp_path):
     owner.factor = object()
     with pytest.raises(ValueError, match="checkpoint"):
         _identity(engine, account)
+
+
+@pytest.mark.parametrize("side, stop, limit", [(1, 105.45, 122.1), (-1, 116.55, 99.9)])
+def test_percentage_exits_submit_on_tick(tmp_path, side, stop, limit):
+    import asyncio
+
+    from backtester import Backtester
+
+    dates = pd.bdate_range("2026-01-05", periods=4, tz="UTC")
+    bars = pd.DataFrame(
+        dict(
+            date=dates,
+            symbol="AAPL",
+            open=111,
+            close=111,
+            high=111,
+            low=111,
+            adj_close=111,
+            volume=10000,
+        )
+    )
+
+    class Portfolio(Backtester):
+        def _compute_orders(self, date, bars, current_positions, nav):
+            if date == dates[0]:
+                self.order_market("AAPL", side)
+            elif date == dates[1]:
+                with pytest.raises(ValueError, match="tick"):
+                    self.stop_loss("AAPL", stop_price=105.451)
+                self.stop_loss("AAPL", stop_loss=0.05)
+                self.take_profit("AAPL", take_profit=0.10)
+                loss, gain = self.fill_engine.pending_orders
+                self.submitted_prices = (loss.stop_price, gain.limit_price)
+
+    model = Portfolio(
+        execution_mode="orders",
+        price_basis="raw",
+        cost_profile="zero",
+        local_data=bars,
+        instruments=["AAPL"],
+        initial_capital=1000,
+        skip_analysis=True,
+        backtest_period=dict(start="2026-01-05", end="2026-01-08"),
+        reports_directory=str(tmp_path),
+    )
+    asyncio.run(model.run_strategy())
+    assert model.submitted_prices == (stop, limit)
+
+
+@pytest.mark.parametrize("failure", ["bracket", "short", "extra"])
+def test_invalid_batch_leaves_no_pending_orders(failure):
+    from backtester.execution import (
+        ContractSpec,
+        ExecutionSimulator,
+        FillEngine,
+        Order,
+        OrderSide,
+        OrderType,
+    )
+    from backtester.execution.order_types import BracketSpec
+    from backtester.portfolio.accounting import PortfolioLedger
+
+    engine = FillEngine()
+    ledger = PortfolioLedger(
+        initial_cash=1000, instruments=["A"], contract_spec_resolver=ContractSpec.equity
+    )
+    orders = [Order("A", OrderSide.BUY, 1), Order("A", OrderSide.BUY, 2)]
+    if failure == "bracket":
+        orders[1] = Order(
+            "A", OrderSide.BUY, 2, OrderType.BRACKET, bracket=BracketSpec(stop_loss_price=5)
+        )
+    count = {"bracket": 2, "short": 1, "extra": 3}[failure]
+    risk = SimpleNamespace(
+        evaluate_batch=lambda *args, **kwargs: SimpleNamespace(
+            decisions=[SimpleNamespace(approved=True)] * count
+        )
+    )
+    sim = ExecutionSimulator(fill_engine=engine, ledger=ledger, pre_trade_risk=risk)
+    with pytest.raises(ValueError):
+        sim.submit_batch(orders)
+    assert not engine.pending_orders
+    assert not engine.order_history
+
+
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [
+        ({}, "yellow"),
+        ({"composite_sharpe": None}, "yellow"),
+        ({"composite_sharpe": np.nan}, "yellow"),
+        ({"composite_sharpe": np.inf}, "yellow"),
+        ({"composite_sharpe": -np.inf}, "yellow"),
+        ({"composite_sharpe": 0.0}, "red"),
+        ({"composite_sharpe": -0.5}, "red"),
+        ({"composite_sharpe": 0.5}, "green"),
+        ({"composite_sharpe": True}, "yellow"),
+        ({"composite_sharpe": "0.5"}, "yellow"),
+        ({"composite_sharpe": np.nan, "oos_sharpe": 0.5}, "yellow"),
+        ({"composite_sharpe": 0.0, "oos_sharpe": 0.5}, "red"),
+    ],
+)
+def test_unavailable_sharpe_cannot_promote_a_fold(score, expected):
+    from backtester.walkforward.statistics.interpretation import interpret_metrics
+
+    fields = dict(overfit_ratio=1.0, sharpe_decay=0.0, efficiency=0.9, n_folds=8)
+    contexts = [score]
+    if set(score) == {"composite_sharpe"}:
+        contexts.append({"oos_sharpe": score["composite_sharpe"]})
+    for context in contexts:
+        verdicts = interpret_metrics({**fields, **context})
+        assert {v.name for v in verdicts} == {"overfit_ratio", "sharpe_decay", "efficiency"}
+        assert all(v.signal == expected for v in verdicts)
+        if expected == "yellow":
+            assert all("unverified" in v.description for v in verdicts)

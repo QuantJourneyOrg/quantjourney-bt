@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from numbers import Real
 from typing import Literal
 
 Signal = Literal["green", "yellow", "red"]
@@ -77,7 +78,7 @@ _THRESHOLDS = {
 # Verdicts for these metrics are meaningless when the strategy loses
 # out-of-sample: overfit_ratio(-1.2, -0.8) = 0.0 and a rising Sharpe
 # slope on an always-losing strategy would otherwise render green.
-_GATED_ON_OOS_SHARPE = ("overfit_ratio", "sharpe_decay")
+_GATED_ON_OOS_SHARPE = ("overfit_ratio", "sharpe_decay", "efficiency")
 
 # Below this fold count, fold-derived verdicts are indicative only.
 _MIN_FOLDS_FOR_VERDICT = 6
@@ -108,9 +109,9 @@ def interpret_metrics(
                  ``sharpe_decay``, ``deflated_sharpe``, ``breakeven_bps``.
                  Context keys (no verdict of their own, used to gate the
                  others): ``composite_sharpe`` / ``oos_sharpe`` — the
-                 aggregate OOS Sharpe; when <= 0, overfit_ratio and
-                 sharpe_decay verdicts are forced red (a losing strategy
-                 must never look "robust" or "stable"). ``n_folds`` —
+                 aggregate OOS Sharpe. A missing or invalid score gives
+                 overfit_ratio, efficiency and sharpe_decay an unverified
+                 yellow verdict. A finite score <= 0 gives red. ``n_folds`` —
                  when < 6, sharpe_decay descriptions are tagged
                  "(low fold count — indicative only)".
 
@@ -122,11 +123,8 @@ def interpret_metrics(
         thresholds do not apply to it.
     """
     oos_sr = metrics.get("composite_sharpe", metrics.get("oos_sharpe"))
-    losing = (
-        oos_sr is not None
-        and not (isinstance(oos_sr, float) and math.isnan(oos_sr))
-        and oos_sr <= 0.0
-    )
+    verified = isinstance(oos_sr, Real) and not isinstance(oos_sr, bool) and math.isfinite(oos_sr)
+    losing = oos_sr is not None and verified and oos_sr <= 0.0
     n_folds = metrics.get("n_folds")
     low_folds = n_folds is not None and n_folds < _MIN_FOLDS_FOR_VERDICT
 
@@ -138,12 +136,13 @@ def interpret_metrics(
             continue
         if isinstance(value, float) and math.isnan(value):
             continue
-        if name in _GATED_ON_OOS_SHARPE and losing:
-            signal: Signal = "red"
-            desc = (
-                "OOS Sharpe <= 0 — strategy loses out-of-sample; "
-                f"{name} verdict suppressed (never green on a losing strategy)"
-            )
+        if name in _GATED_ON_OOS_SHARPE and not verified:
+            signal: Signal = "yellow"
+            desc = "Out-of-sample Sharpe unavailable — unverified"
+        elif name in _GATED_ON_OOS_SHARPE and losing:
+            signal = "red"
+            reason = "zero out-of-sample score" if oos_sr == 0.0 else "strategy loses out-of-sample"
+            desc = f"OOS Sharpe <= 0 — {reason}. The {name} verdict cannot be green."
         elif name == "overfit_ratio" and value < 0.0:
             # IS Sharpe negative while OOS Sharpe positive: the ratio is
             # not interpretable — never let a negative ratio pass < 1.5

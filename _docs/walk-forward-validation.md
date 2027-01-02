@@ -99,7 +99,19 @@ A changed input or a damaged checkpoint stops the restart. Use a new directory f
 A local checksum cannot certify an external service. Keep a fixed input snapshot for each study.
 Set `step_months` to a positive integer. The grid limit applies before the engine builds the parameter combinations.
 
+## Read the verdict
+
+Check the composite out-of-sample Sharpe ratio before you compare folds.
+If the ratio is missing, invalid or not finite, three measures have a yellow, unverified verdict.
+These measures are the overfit ratio, efficiency and the change in Sharpe across folds.
+A verified zero or negative ratio gives a red verdict for these measures.
+Only a positive, finite ratio permits the usual thresholds.
+The function reads `oos_sharpe` only if you omit `composite_sharpe`.
+If you omit both keys, the verdict stays yellow.
+
 ## Changelog
+
+- 2027-01-02 — Describe unavailable out-of-sample scores — ADR-431.
 
 - 2027-01-02 — Document continuous account and checkpoint checks in the local candidate — ADR-431.
 

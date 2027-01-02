@@ -392,7 +392,7 @@ class ExecutionSimulator:
     def submit_batch(self, orders: Sequence[Order]) -> BatchSubmissionResult:
         """Evaluate a deterministic trade list before adding any order."""
         candidates = []
-        rejected_ids = []
+        external_rejections: list[tuple[Order, str]] = []
         if len({o.order_id for o in orders}) != len(orders):
             raise ValueError("Duplicate order_id")
         for order in orders:
@@ -401,7 +401,7 @@ class ExecutionSimulator:
             if self._external_pre_submit_check is not None:
                 reason = self._external_pre_submit_check(order)
                 if reason:
-                    rejected_ids.append(self.fill_engine.reject(order, str(reason)))
+                    external_rejections.append((order, str(reason)))
                     continue
             candidates.append(order)
 
@@ -417,6 +417,11 @@ class ExecutionSimulator:
             allow_cross_instrument_netting=False,
         )
         submitted_ids = []
+        if len(candidates) != len(risk_result.decisions):
+            raise ValueError("Batch submission requires one risk decision per order")
+        rejected_ids = [
+            self.fill_engine.reject(order, reason) for order, reason in external_rejections
+        ]
         for order, decision in zip(candidates, risk_result.decisions, strict=True):
             if decision.approved:
                 submitted_ids.append(self.fill_engine.submit(order, bypass_pre_submit=True))
