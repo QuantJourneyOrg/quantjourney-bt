@@ -1100,7 +1100,7 @@ def test_launcher_unified_costs(mode, route, profile):
         assert bt.weight_cost_model.total_bps == bp
     meta = bt._build_run_metadata()
     assert meta["cost_profile"] == (profile or "fixed_bps")
-    assert meta["cash_buffer"] == 0.05
+    assert meta["cash_buffer"] == (None if mode == "orders" else 0.05)
     assert meta["gross_scaler"] == (None if mode == "orders" else 0.95)
 
 
@@ -1470,6 +1470,7 @@ def test_fast_calendar_cash_period_and_adjusted_units():
     exposed = bt.portfolio_data.positions.ne(0).any(axis=1)
     assert metadata["initial_cash_sessions"] == int(np.argmax(exposed))
     assert metadata["units"] == "adjusted"
+    assert bt.portfolio_data.positions.attrs["units"] == "adjusted"
     assert metadata["initial_cash_sessions"] > 0
 
 
@@ -2557,3 +2558,137 @@ def test_order_cost_profile_includes_fixed_slippage(mode, route, fee_model, spre
     other = "fixed_bps" if profile == "zero" else "zero"
     with pytest.raises(ValueError, match="cost_profile"):
         Backtester(**settings, cost_profile=other)
+
+
+def test_patch_inverse_vol_keeps_missing_budget_in_cash():
+    dates = pd.bdate_range("2026-01-02", periods=64)
+    r = pd.DataFrame({"A": np.arange(64) / 1000, "B": np.nan}, index=dates)
+    w = pd.DataFrame({"A": -0.35, "B": 0.65}, index=dates)
+    result = InverseVolModel().adjust(w, r)
+    np.testing.assert_allclose(result.iloc[-1], [-0.35, 0])
+
+
+def test_patch_final_caps_after_scaling_nested_chain():
+    from backtester.risk import RiskModelChain
+
+    dates = pd.bdate_range("2026-01-02", periods=65)
+    w = pd.DataFrame({"A": 0.4, "B": -0.2, "C": 0.2}, index=dates)
+    cap = PositionLimitModel(max_weight=0.45, max_total_leverage=1.0, sector_limits={"s": 0.65})
+    meta = {"sectors": {"A": "s", "B": "s", "C": "t"}}
+    chain = RiskModelChain([RiskModelChain([cap]), VolTargetModel()])
+    row = chain.adjust(w, w * 0, metadata=meta).iloc[-1]
+    assert row.abs().max() <= 0.45
+    assert row.abs().sum() <= 1.0 + 1e-12
+    assert abs(row.A) + abs(row.B) <= 0.65 + 1e-12
+    assert row.B < 0 and row.C > 0
+
+
+@pytest.mark.parametrize("gap", [False, True])
+def test_patch_first_vol_estimate_uses_prior_complete_observations(gap):
+    dates = pd.bdate_range("2026-02-02", periods=64)
+    w = pd.DataFrame({"A": 1.0}, index=dates)
+    r = pd.DataFrame({"A": np.tile([1, -1], 32) * 0.3 / np.sqrt(252)}, index=dates)
+    if gap:
+        r.iloc[0] = np.nan
+    i = 20 + int(gap)
+    r.iloc[i] = 10.0
+    meta = {}
+    out = VolTargetModel().adjust(w, r, metadata=meta)
+    assert out.iloc[i - 1, 0] == 1
+    assert out.iloc[i, 0] == pytest.approx(0.5 * np.sqrt(19 / 20))
+    assert meta["vol_target_warmup"] == i
+
+
+@pytest.mark.parametrize(
+    "score,signal",
+    [
+        (None, "yellow"),
+        (np.nan, "yellow"),
+        (np.inf, "yellow"),
+        (0, "red"),
+        (-0.5, "red"),
+        (0.5, "green"),
+    ],
+)
+def test_patch_significance_requires_oos(score, signal):
+    from backtester.walkforward.statistics.interpretation import interpret_metrics
+
+    values = {"deflated_sharpe": 0.99, "breakeven_bps": 50}
+    if score is not None:
+        values["composite_sharpe"] = score
+    assert [v.signal for v in interpret_metrics(values)] == [signal, signal]
+
+
+def test_patch_direct_orders_disclose_unused_buffer():
+    from backtester import Backtester
+
+    with pytest.warns(UserWarning, match="cash_buffer"):
+        model = Backtester(
+            execution_mode="orders",
+            cash_buffer=0.05,
+            backtest_period={"start": "2026-01-05", "end": "2026-01-09"},
+        )
+    meta = model._build_run_metadata()
+    assert meta["cash_buffer"] is None and meta["gross_scaler"] is None
+    assert meta["schema_version"] == "0.23.1"
+
+
+def test_patch_permutations_require_explicit_seed():
+    import asyncio
+
+    from tests.unit.test_research_report import account
+
+    result = account()
+    data = asyncio.run(result.research()).data
+    assert "permutation_tests" not in data
+    assert "seed" in data["unavailable"]["permutation_tests"]
+    explicit = asyncio.run(result.research(config={"seed": 0, "permutations": 10})).data
+    assert explicit["permutation_tests"]["seed"] == 0
+
+
+def test_patch_unnamed_benchmark_does_not_claim_sp500():
+    import inspect
+
+    from backtester.portfolio.portfolio_plots import PortfolioPlots
+
+    param = inspect.signature(PortfolioPlots.plot_cumulative_returns).parameters["benchmark_name"]
+    assert param.default == "Benchmark"
+
+
+@pytest.mark.parametrize("model", [InverseVolModel(), VolTargetModel()])
+def test_patch_mismatched_dates_cannot_supply_future_returns(model):
+    dates = pd.bdate_range("2026-01-02", periods=65)
+    weights = pd.DataFrame({"A": 1.0}, index=dates)
+    with pytest.raises(ValueError, match="align"):
+        model.adjust(weights, weights.shift(1, freq="B"))
+
+
+def test_patch_nested_limits_reach_rebalance():
+    from backtester import Backtester
+    from backtester.risk import RiskModelChain
+
+    cap = PositionLimitModel(max_weight=0.25, max_total_leverage=0.8)
+    model = SimpleNamespace(_risk_model=RiskModelChain([RiskModelChain([cap])]))
+    result = Backtester._rebalance_limits(model, pd.DataFrame())
+    assert result["max_position_size"] == 0.25
+    assert result["max_gross_leverage"] == 0.8
+
+
+def test_patch_launcher_does_not_count_an_opening_zero():
+    from backtester import Backtester
+
+    dates = pd.bdate_range("2026-01-02", periods=25)
+    prices = pd.DataFrame({"A": np.arange(100, 125)}, index=dates)
+    model = Backtester(
+        risk_model=VolTargetModel(),
+        instruments=["A"],
+        backtest_period={"start": "2026-01-02", "end": "2026-02-05"},
+    )
+    model.instruments_data = SimpleNamespace(
+        get_feature=lambda name, *args: prices if name == "adj_close" else prices * 0 + 0.5,
+        strategies=pd.DataFrame(),
+        add_strategy_data=lambda *args: None,
+    )
+    model.portfolio_data = SimpleNamespace(periods_per_year=252)
+    model._apply_risk_model()
+    assert model._risk_diagnostics["vol_target_warmup"] == 21

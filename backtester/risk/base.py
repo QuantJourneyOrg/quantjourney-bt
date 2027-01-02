@@ -12,8 +12,26 @@ Licensed under the Apache License 2.0.
 from __future__ import annotations
 
 import abc
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from .position_limit import PositionLimitModel
+
+
+def _aligned_returns(weights: pd.DataFrame, returns: pd.DataFrame) -> pd.DataFrame:
+    if (
+        not weights.index.is_unique
+        or not weights.index.is_monotonic_increasing
+        or not weights.index.equals(returns.index)
+        or not weights.columns.is_unique
+        or not returns.columns.is_unique
+        or not weights.columns.isin(returns.columns).all()
+    ):
+        raise ValueError("Risk returns must align with unique ordered weight dates and instruments")
+    return returns.loc[:, weights.columns]
 
 
 class RiskModel(abc.ABC):
@@ -92,7 +110,24 @@ class RiskModelChain(RiskModel):
         w = weights
         for model in self._models:
             w = model.adjust(w, returns, metadata=metadata)
+        # Later scaling can undo an earlier constraint. Final passes only reduce exposure.
+        limits = list(self._limits())
+        for limit in limits:
+            w = limit._reduce_to_caps(w, metadata)
+        if limits:
+            floor = max(limit.min_weight for limit in limits)
+            if floor:
+                w = w.mask(w.abs() < floor, 0.0)
         return w
+
+    def _limits(self) -> Iterator[PositionLimitModel]:
+        from .position_limit import PositionLimitModel
+
+        for model in self._models:
+            if isinstance(model, PositionLimitModel):
+                yield model
+            elif isinstance(model, RiskModelChain):
+                yield from model._limits()
 
     @property
     def name(self) -> str:

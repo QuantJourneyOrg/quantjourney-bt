@@ -483,6 +483,8 @@ class RunResult:
                 for name, w in [("equal_weight", equal), ("inverse_volatility", inv)]
             }
             if "seed" in cfg:
+                if isinstance(cfg["seed"], bool) or not isinstance(cfg["seed"], (int, np.integer)):
+                    raise TypeError("seed must be an integer")
                 rng = np.random.default_rng(cfg["seed"])
                 assignments = []
                 for _ in range(cfg.get("permutations", 100)):
@@ -498,20 +500,26 @@ class RunResult:
                 evidence["alternative_portfolios"]["random_assignment"] = dict(
                     seed=cfg["seed"], trials=assignments
                 )
+                config_mc = MCPTConfig(
+                    seed=int(cfg["seed"]),
+                    n_permutations=cfg.get("permutations", 100),
+                    store_null_paths=0,
+                    risk_free_rate=rate,
+                )
+                evidence["permutation_tests"] = (
+                    MCPTRunner(config_mc)
+                    .run(
+                        weights.loc[train.index],
+                        close.pct_change(fill_method=None).loc[train.index],
+                    )
+                    .to_dict()
+                )
+                evidence["permutation_tests"]["scope"] = (
+                    "Gross timing diagnostic without ledger costs"
+                )
             else:
                 unavailable["random_assignment"] = "Supply an explicit seed"
-            config_mc = MCPTConfig(
-                seed=cfg.get("seed", 0),
-                n_permutations=cfg.get("permutations", 100),
-                store_null_paths=0,
-                risk_free_rate=rate,
-            )
-            evidence["permutation_tests"] = (
-                MCPTRunner(config_mc)
-                .run(weights.loc[train.index], close.pct_change(fill_method=None).loc[train.index])
-                .to_dict()
-            )
-            evidence["permutation_tests"]["scope"] = "Gross timing diagnostic without ledger costs"
+                unavailable["permutation_tests"] = "Supply an explicit seed"
         else:
             unavailable["weight_replay"] = (
                 "Requires complete prices, fast weights, fixed bps costs and zero cash yield"

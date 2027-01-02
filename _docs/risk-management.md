@@ -73,7 +73,20 @@ After the initial window, missing estimates cannot increase leverage.
 Inverse volatility requires a complete return window after the initial window.
 The minimum volatility applies only to a measured estimate.
 
+## Check final target limits in 0.23.1
+
+Volatility scaling starts with 20 complete prior returns. A shorter lookback uses its full window.
+Check `vol_target_warmup` for the number of rows before the first estimate.
+A missing return can delay that estimate. The current return never enters its own target.
+The opening price has no measured return. Use identical ordered dates for weights and returns.
+Nested limits also apply to rebalance checks.
+After the inverse volatility warm-up, an unavailable instrument keeps its budget in cash.
+The chain checks position, sector and gross limits again after scaling. This check can only reduce weights.
+It cannot sell a frozen position. Check actual positions separately.
+
 ## Changelog
+
+- 2027-01-02 — Check final target limits (0.23.1) — ADR-431.
 
 - 2027-01-02 — Document risk diagnostics in the local candidate — ADR-431.
 

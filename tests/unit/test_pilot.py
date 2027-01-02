@@ -240,7 +240,8 @@ def test_selection_ties_and_disjoint_blocks(tmp_path):
     b = (1 - r).cumprod()
     panel = pd.DataFrame(dict(a=a, b=b))
     report = selection(panel, "a", tmp_path)
-    assert report["valid"] == 34 and report["partitions"] == 70 and report["pbo"] == 1
+    assert report["valid"] == 34 and report["partitions"] == 70 and report["diagnostic_pbo"] == 1
+    assert report["pbo"] is report["headline_pbo"] is None
     assert 0 < report["dsr"] < 1 and 0 < report["psr"] < 1
     tied = selection(panel.assign(b=a), "a", tmp_path)
     assert tied["pbo"] is None and tied["unique_paths"] == 1

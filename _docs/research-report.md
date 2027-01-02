@@ -27,7 +27,7 @@ print(report.data["unavailable"])
 ```
 
 The example fixes the random seed for repeatable comparisons.
-The permutation test uses zero if you omit the seed. Random assignments require a seed.
+Both random tests require an explicit integer seed. Without it, the report lists them as unavailable.
 Changing the seed changes the random tests. Record it before you inspect results.
 An existing call that ignores the return value still runs the strategy.
 A data retrieval failure can return `None`. A later execution invalidates the first result.
@@ -154,7 +154,17 @@ If either check fails, `cagr` is null and `reason` gives the cause.
 A positive account value alone does not permit selection. The study also checks whether stale marks block the valuation.
 Compare the original and liquidated accounts separately. See [walk-forward accounting](walk-forward-validation.md#continuous-account-and-checkpoint-checks-in-0230).
 
+## Interpret position units and account settings in 0.23.1
+
+Direct orders ignore the weight buffer. The engine warns about a nonzero request.
+The manifest retains the request. The effective buffer and gross scaler are null.
+For weight targets, the buffer scales gross exposure. It does not guarantee a cash balance.
+Check `positions.attrs["units"]` for fast weights. Adjusted units use adjusted prices and can differ from actual share counts.
+A chart with no benchmark name uses `Benchmark`.
+
 ## Changelog
+
+- 2027-01-02 — Interpret position units and account settings (0.23.1) — ADR-431.
 
 - 2027-01-02 — Document study measurements in the local candidate — ADR-431.
 

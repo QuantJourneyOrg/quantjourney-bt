@@ -78,7 +78,13 @@ _THRESHOLDS = {
 # Verdicts for these metrics are meaningless when the strategy loses
 # out-of-sample: overfit_ratio(-1.2, -0.8) = 0.0 and a rising Sharpe
 # slope on an always-losing strategy would otherwise render green.
-_GATED_ON_OOS_SHARPE = ("overfit_ratio", "sharpe_decay", "efficiency")
+_GATED_ON_OOS_SHARPE = (
+    "overfit_ratio",
+    "sharpe_decay",
+    "efficiency",
+    "deflated_sharpe",
+    "breakeven_bps",
+)
 
 # Below this fold count, fold-derived verdicts are indicative only.
 _MIN_FOLDS_FOR_VERDICT = 6
@@ -110,7 +116,7 @@ def interpret_metrics(
                  Context keys (no verdict of their own, used to gate the
                  others): ``composite_sharpe`` / ``oos_sharpe`` — the
                  aggregate OOS Sharpe. A missing or invalid score gives
-                 overfit_ratio, efficiency and sharpe_decay an unverified
+                 all five gated metrics an unverified
                  yellow verdict. A finite score <= 0 gives red. ``n_folds`` —
                  when < 6, sharpe_decay descriptions are tagged
                  "(low fold count — indicative only)".

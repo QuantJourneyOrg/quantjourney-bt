@@ -137,7 +137,8 @@ Higher scores receive higher ranks. Average the failure indicators across tied w
 
 | Field | Interpretation |
 |---|---|
-| `pbo` | Raw diagnostic with rank ≤ 0.5. Missing if no partition is valid. |
+| `diagnostic_pbo` | Raw diagnostic with rank ≤ 0.5. Missing if no partition is valid. |
+| `pbo` | Same evidence requirements as `headline_pbo`. |
 | `strict_pbo_diagnostic` | Same calculation with rank < 0.5. The difference measures median ties. |
 | `headline_pbo` | Report only with at least ten distinct paths and all 70 valid partitions. Otherwise return `None`. |
 | `valid`, `omitted_tail`, `duplicates` | Evidence for the reporting decision |
@@ -190,7 +191,15 @@ Use a bootstrap block shorter than the sample.
 The selection report records raw trials and distinct paths.
 Duplicate paths do not change the rank or the deflated Sharpe ratio.
 
+## Check evidence before ranking in 0.23.1
+
+A diagnostic value describes the available partitions. Use the headline value for selection.
+A missing out-of-sample Sharpe ratio gives an unverified verdict for deflated Sharpe and break-even costs.
+A zero or negative score gives a red verdict. The statistics remain available for inspection.
+
 ## Changelog
+
+- 2027-01-02 — Check evidence before ranking (0.23.1) — ADR-431.
 
 - 2027-01-02 — Document the calculation and its limits — ADR-431.
 

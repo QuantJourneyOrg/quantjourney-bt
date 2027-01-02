@@ -23,6 +23,7 @@ Licensed under the Apache License 2.0.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -145,6 +146,27 @@ class PositionLimitModel(RiskModel):
                         metadata[field_name] = max(metadata.get(field_name, 0.0), float(shortfall))
             out.iloc[i] = row
 
+        return out
+
+    def _reduce_to_caps(
+        self, weights: pd.DataFrame, metadata: dict[str, Any] | None
+    ) -> pd.DataFrame:
+        if not np.isfinite(weights.to_numpy(dtype=float)).all():
+            raise ValueError("Nonfinite target weights")
+        out = weights.clip(-self.max_weight, self.max_weight)
+        sectors = (metadata or {}).get("sectors", {})
+        for sector, cap in self.sector_limits.items():
+            names = [name for name in out.columns if sectors[name] == sector]
+            if names:
+                gross = out[names].abs().sum(axis=1)
+                out[names] = out[names].mul((cap / gross).clip(upper=1).fillna(1), axis=0)
+        gross = out.abs().sum(axis=1)
+        out = out.mul((self.max_total_leverage / gross).clip(upper=1).fillna(1), axis=0)
+        if metadata is not None:
+            for sign, key in ((1, "unrealized_long_exposure"), (-1, "unrealized_short_exposure")):
+                missing = ((weights - out) * sign).clip(lower=0).sum(axis=1).max()
+                if missing > 1e-12:
+                    metadata[key] = max(metadata.get(key, 0.0), float(missing))
         return out
 
     def _apply_cap(self, row: pd.Series) -> pd.Series:

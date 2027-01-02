@@ -1,5 +1,19 @@
 # QuantJourney Backtester Changelog
 
+## 0.23.1 - 2027-01-02
+
+- Limit target weights after the last risk model. Leave excluded inverse-volatility allocations in cash.
+- Start volatility control after 20 complete prior returns or a shorter configured window. Exclude the opening zero from risk estimates. Reject misaligned volatility inputs.
+- Mark deflated Sharpe and break-even cost verdicts as unverified when the out-of-sample score is missing.
+- Label fast position units. Warn when direct orders ignore a nonzero cash buffer.
+- Use a neutral chart label when the caller omits the benchmark name. Use metric schema 0.23.1.
+
+### Migration
+
+Read `diagnostic_pbo` for the raw probability of backtest overfitting. Both `pbo` and `headline_pbo` require ten distinct paths and all 70 partitions.
+Set an integer seed for both random research tests. Direct order metadata now shows a null effective buffer.
+Compare earlier volatility estimates and final limits before you compare historical returns.
+
 ## 0.23.0 - 2027-01-02
 
 - Permit positive fixed slippage with zero commission. Require the zero profile when both fixed costs are zero.

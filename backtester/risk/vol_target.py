@@ -23,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from backtester.risk.base import RiskModel
+from backtester.risk.base import RiskModel, _aligned_returns
 
 
 @dataclass
@@ -73,6 +73,7 @@ class VolTargetModel(RiskModel):
         if n == 0:
             return weights
 
+        returns = _aligned_returns(weights, returns)
         out = weights.astype(float).copy()
         periods_per_year = int((metadata or {}).get("periods_per_year", 252))
         ann_factor = (
@@ -95,12 +96,13 @@ class VolTargetModel(RiskModel):
 
         minimum = min(20, self.lookback)
         prev_scale = min(1.0, self.max_leverage)
-        out.iloc[: self.lookback] *= prev_scale
+        out.iloc[:minimum] *= prev_scale
+        estimated = False
         if metadata is not None:
-            metadata["vol_target_warmup"] = min(n, self.lookback)
+            metadata["vol_target_warmup"] = n
             metadata["vol_target_min_periods"] = minimum
 
-        for i in range(self.lookback, n):
+        for i in range(minimum, n):
             row_w = weights.iloc[i]
             total_w = row_w.abs().sum()
 
@@ -111,7 +113,7 @@ class VolTargetModel(RiskModel):
             # Normalise to unit exposure for vol calc
             norm_w = row_w / total_w
 
-            if i == self.lookback or is_rescore.iloc[i]:
+            if not estimated or is_rescore.iloc[i]:
                 window = returns.iloc[max(0, i - self.lookback) : i]
                 active = norm_w.abs() > 1e-12
                 port_rets = (window.loc[:, active] * norm_w[active]).sum(
@@ -120,6 +122,9 @@ class VolTargetModel(RiskModel):
                 realised_vol = port_rets.std() * ann_factor
 
                 if port_rets.count() >= minimum and np.isfinite(realised_vol):
+                    if not estimated and metadata is not None:
+                        metadata["vol_target_warmup"] = i
+                    estimated = True
                     prev_scale = (
                         min(self.target_vol / realised_vol, self.max_leverage)
                         if realised_vol > 0

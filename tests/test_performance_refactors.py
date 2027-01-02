@@ -43,7 +43,7 @@ def _legacy_inverse_vol(
         if total < 1e-10:
             out.iloc[i] = 0.0
             continue
-        out.iloc[i] = blended / total * row_w.abs().sum()
+        out.iloc[i] = blended / total * row_w[active].abs().sum()
     return out
 
 

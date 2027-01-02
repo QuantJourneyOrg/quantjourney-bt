@@ -13,7 +13,7 @@ with vol adjustment::
 
     adjusted_w_i ∝ raw_w_i / σ_i
 
-Then renormalised to preserve the original total exposure.
+Then renormalised to preserve the exposure of eligible instruments.
 
 Copyright (c) 2026 QuantJourney.
 Licensed under the Apache License 2.0.
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from backtester.risk.base import RiskModel
+from backtester.risk.base import RiskModel, _aligned_returns
 
 
 @dataclass
@@ -67,6 +67,7 @@ class InverseVolModel(RiskModel):
 
         if self.lookback < 2 or not np.isfinite(weights.to_numpy(dtype=float)).all():
             raise ValueError("Expected finite targets and a lookback of at least two")
+        returns = _aligned_returns(weights, returns)
         out = weights.astype(float).copy()
         periods_per_year = int((metadata or {}).get("periods_per_year", 252))
         ann_factor = (
@@ -103,7 +104,7 @@ class InverseVolModel(RiskModel):
             blended = (signed_weights * inv_vol).where(active, 0.0)
 
         total = blended.abs().sum(axis=1)
-        original_exposure = weights.abs().sum(axis=1)
+        original_exposure = weights.where(active, 0.0).abs().sum(axis=1)
         scaled = blended.div(total, axis=0).mul(original_exposure, axis=0)
         scaled.loc[total < 1e-10, :] = 0.0
         scaled = scaled.reindex(columns=weights.columns)

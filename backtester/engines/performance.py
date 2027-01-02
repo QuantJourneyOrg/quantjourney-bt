@@ -24,6 +24,8 @@ from typing import Any
 
 import matplotlib
 
+from backtester.version import METRIC_SCHEMA
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -283,7 +285,7 @@ class StrategyPerformanceAnalysis:
                     "periods_per_year": pc.trading_days,
                 },
                 "edition": "open_source",
-                "metric_schema": "0.17.1",
+                "metric_schema": METRIC_SCHEMA,
                 "rate_convention": "annual arithmetic / periods per year",
                 "unavailable": {
                     name: "Undefined denominator or insufficient history"

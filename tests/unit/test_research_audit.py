@@ -59,7 +59,8 @@ def test_pbo_excludes_unused_tail(tmp_path):
     nav = pd.DataFrame((1 + r).cumprod(axis=0), columns=list("abcdefghij"))
     stats = selection(nav, "a", tmp_path)
     assert stats["unique_paths"] == 9 and stats["headline_pbo"] is None
-    assert stats["strict_pbo_diagnostic"] <= stats["pbo"]
+    assert stats["strict_pbo_diagnostic"] <= stats["diagnostic_pbo"]
+    assert stats["pbo"] is None
 
 
 def test_ledger_checkpoint(tmp_path):

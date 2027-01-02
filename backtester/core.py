@@ -502,6 +502,12 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.equity_events = equity_events
         self.financing = financing
         self.cash_buffer = cash_buffer
+        if execution_mode == "orders" and np.any(np.asarray(cash_buffer) != 0):
+            warnings.warn(
+                "Direct orders ignore cash_buffer. Set cash_buffer=0 to acknowledge this.",
+                UserWarning,
+                stacklevel=2,
+            )
 
         # ── API credentials ──
         self.api_url = api_url.rstrip("/")
@@ -1790,7 +1796,8 @@ class Backtester(SDKClientMixin, ReportingMixin):
             return
 
         close = self.instruments_data.get_feature("adj_close")
-        returns = self._compute_returns_preserve_gaps(close)
+        # No return exists before the first price. The ledger's opening zero is not a sample.
+        returns = close.pct_change(fill_method=None)
 
         # Pass the sector map so sector_limits in PositionLimitModel (which
         # require metadata={"sectors": {instrument: sector}}) can actually fire.
@@ -2204,8 +2211,11 @@ class Backtester(SDKClientMixin, ReportingMixin):
 
         risk = getattr(self, "pre_trade_risk", None)
         model = getattr(self, "_risk_model", None)
-        overlays = list(model) if isinstance(model, RiskModelChain) else [model]
-        limits = [m for m in overlays if isinstance(m, PositionLimitModel)]
+        limits = (
+            list(model._limits())
+            if isinstance(model, RiskModelChain)
+            else ([model] if isinstance(model, PositionLimitModel) else [])
+        )
 
         def smallest(*values: float | None) -> float | None:
             return min((v for v in values if v is not None and np.isfinite(v)), default=None)
@@ -2646,6 +2656,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
 
         # Store results
         self.portfolio_data.update_net_asset_value(result.nav)
+        result.positions.attrs["units"] = "raw" if self.price_basis == "raw" else "adjusted"
         self.portfolio_data.update_positions(result.positions)
         self._store_accounting_ledger(result.position_values, result.cash, result.receivables)
         self.portfolio_data.update_weights(result.weights)

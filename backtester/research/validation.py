@@ -1058,6 +1058,7 @@ def selection(
     count = int(frame.overfit.count())
     distinct = len(r.iloc[:usable].T.drop_duplicates())
     diagnostic = float(frame.overfit.mean()) if count else None
+    headline = diagnostic if distinct >= 10 and count == len(frame) else None
     raw.to_csv(out / "selection_returns.csv", index_label="date")
     matrix_hash = hashlib.sha256((out / "selection_returns.csv").read_bytes()).hexdigest()
     return dict(
@@ -1070,8 +1071,9 @@ def selection(
         trials_raw=len(raw.columns),
         trials_distinct=len(sr),
         unique_paths=distinct,
-        pbo=diagnostic,  # Existing Python callers read the raw partition diagnostic.
-        headline_pbo=diagnostic if distinct >= 10 and count == len(frame) else None,
+        pbo=headline,
+        headline_pbo=headline,
+        diagnostic_pbo=diagnostic,
         pbo_policy="Require 10 distinct paths and all 70 valid partitions",
         dsr_scope="within strategy only",
         matrix_sha256=matrix_hash,

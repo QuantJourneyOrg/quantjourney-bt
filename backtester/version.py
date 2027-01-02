@@ -24,7 +24,8 @@ def get_version() -> str:
     try:
         return metadata.version("quantjourney-bt")
     except metadata.PackageNotFoundError:
-        return "0.23.0"
+        return "0.23.1"
 
 
 __version__ = get_version()
+METRIC_SCHEMA = "0.23.1"

@@ -367,7 +367,7 @@ class PortfolioPlots:
         portfolio_calc: PortfolioCalculations,
         instrument_calc: InstrumentCalculations | None = None,
         benchmark_returns: pd.Series | None = None,
-        benchmark_name: str = "S&P 500",
+        benchmark_name: str = "Benchmark",
     ) -> plt.Figure:
         """Plot portfolio cumulative returns with optional benchmark overlay.
 

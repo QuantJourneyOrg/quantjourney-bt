@@ -35,6 +35,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from backtester.version import METRIC_SCHEMA
 from backtester.version import __version__ as BACKTESTER_VERSION
 
 try:
@@ -189,6 +190,8 @@ def _manifest(model: Any, metadata: dict[str, Any]) -> dict[str, Any]:
             "benchmark",
         )
     }
+    if metadata["execution_mode"] == "orders":
+        settings["cash_buffer"] = model._json_safe(getattr(model, "cash_buffer", None))
     settings.update(
         fundamentals=getattr(getattr(model, "_fundamental_data", None), "digest", None),
         max_data_age_days=getattr(model, "_age", getattr(model, "_max_data_age_days", None)),
@@ -415,7 +418,7 @@ class ReportingMixin:
             )
             if direct or targets
             else getattr(weight_model, "total_bps", None),
-            "cash_buffer": self._json_safe(buffer),
+            "cash_buffer": None if direct else self._json_safe(buffer),
             "gross_scaler": None if direct or buffer is None else self._json_safe(1.0 - buffer),
             "allow_leverage": getattr(self, "allow_leverage", False),
             "allow_unlimited_margin": getattr(self, "allow_unlimited_margin", False),
@@ -435,7 +438,7 @@ class ReportingMixin:
                 if k.endswith("_limit_violation")
             },
             "backtester_version": BACKTESTER_VERSION,
-            "schema_version": "0.17.1",
+            "schema_version": METRIC_SCHEMA,
             "carry_model": "none",
             "weight_execution": getattr(self, "weight_execution", None),
             "fill_at": getattr(getattr(self, "fill_engine", None), "fill_at", None),
@@ -444,7 +447,9 @@ class ReportingMixin:
                 getattr(self, "fill_engine", None), "max_volume_participation", None
             ),
             "cash_reserve": self._json_safe(
-                getattr(getattr(self, "portfolio_data", None), "cash_buffer", None)
+                None
+                if direct
+                else getattr(getattr(self, "portfolio_data", None), "cash_buffer", None)
             ),
             "funding_policy": getattr(self, "funding_policy", "conservative") if targets else None,
             "funding_profile": profile,

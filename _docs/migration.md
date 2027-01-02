@@ -227,7 +227,16 @@ The test suite checks the accounting equation, turnover, stale valuations, posit
 The continuous integration workflow measures statement coverage for the `backtester` package. The minimum is 75 percent.
 Passing this check does not verify a data provider or an investment result.
 
+## Migrate research consumers in 0.23.1
+
+Use `diagnostic_pbo` for incomplete partitions. Use `pbo` or `headline_pbo` for selection.
+Set an explicit integer seed for random assignments and permutation tests. Zero is a valid explicit seed.
+Check metric schema `0.23.1`. Review the [risk limits](risk-management.md) before comparing old runs.
+Check the [account settings](research-report.md) for direct orders and fast weights.
+
 ## Changelog
+
+- 2027-01-02 — Migrate research consumers (0.23.1) — ADR-431.
 
 - 2027-01-02 — Document release checks in the local candidate — ADR-431.
 

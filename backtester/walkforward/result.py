@@ -21,6 +21,7 @@ from typing import Any
 import pandas as pd
 
 from backtester.research.evaluation import _json_value
+from backtester.version import METRIC_SCHEMA
 from backtester.walkforward.folds.base import Fold
 
 # ── Per-Fold Result ───────────────────────────────────────────────────
@@ -222,7 +223,7 @@ class WalkForwardResult:
             "walk_forward_top_k_rank_failure_rate": (self.walk_forward_top_k_rank_failure_rate),
             "rank_stability_available": self.rank_stability_available,
             "rank_stability_reason": self.rank_stability_reason,
-            "schema_version": "0.17.1",
+            "schema_version": METRIC_SCHEMA,
             "oos_aggregation": self.oos_aggregation,
             "continuous_account": self.continuous_account,
             "risk_free_rate": self.risk_free_rate,
