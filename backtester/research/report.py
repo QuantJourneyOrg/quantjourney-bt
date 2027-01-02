@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -31,6 +32,15 @@ from backtester.version import __version__
 @dataclass(frozen=True)
 class ResearchReport:
     data: dict[str, Any]
+    _reveal: Callable[[dict[str, Any]], ResearchReport] | None = field(
+        default=None, repr=False, compare=False
+    )
+
+    def reveal_holdout(self) -> ResearchReport:
+        """Return the separate test report once, if training evidence is unchanged."""
+        if self._reveal is None:
+            raise ValueError("A separate run_holdout study is required")
+        return self._reveal(self.data)
 
     def export_json(self, path: str | Path) -> None:
         payload = json.dumps(self.data, allow_nan=False, sort_keys=True, indent=2)
@@ -617,3 +627,222 @@ class RunResult:
                     revealed=False,
                 )
         return ResearchReport(data)
+
+
+async def run_holdout(
+    strategy: type[Any],
+    train_data: pd.DataFrame,
+    test_data: pd.DataFrame,
+    *,
+    config: dict[str, Any] | None = None,
+    **settings: Any,
+) -> ResearchReport:
+    """Freeze a local daily study before running a fresh account on later sessions."""
+    from backtester.core import Backtester
+    from backtester.local_data import PRICE_FIELDS, load_local_data
+    from backtester.research.audit import fingerprint
+
+    if not isinstance(strategy, type) or not issubclass(strategy, Backtester):
+        raise TypeError("run_holdout requires a Backtester class")
+    # Precomputed trials, signals and external histories can cross the split.
+    cfg = deepcopy(config or {})
+    if cfg.keys() - {"seed", "lookback", "permutations", "thresholds"}:
+        raise ValueError("Use only research settings without external histories")
+    allowed = {
+        "strategy_name",
+        "strategy_type",
+        "initial_capital",
+        "instruments",
+        "target_volatility",
+        "max_position_size",
+        "indicators_config",
+        "execution_mode",
+        "weight_execution",
+        "contract_specs",
+        "equity_symbols",
+        "fill_at",
+        "max_volume_participation",
+        "volume_lookback",
+        "expected_open_volume_fraction",
+        "rebalance_policy",
+        "risk_model",
+        "funding_policy",
+        "min_trade_value",
+        "cash_yield_annual",
+        "risk_free_rate",
+        "strategy_parameters",
+        "seed",
+        "price_basis",
+        "cash_buffer",
+        "cost_profile",
+        "allow_leverage",
+        "max_stale_exposure",
+    }
+    if unknown := settings.keys() - allowed:
+        raise ValueError(f"Unsupported holdout settings: {sorted(unknown)}")
+    if isinstance(settings.get("cash_buffer"), pd.Series):
+        raise ValueError("Use one fixed cash_buffer for both accounts")
+    options = deepcopy(settings)
+    columns = ["date", "symbol", *PRICE_FIELDS]
+
+    def snapshot(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DatetimeIndex]:
+        if (
+            not isinstance(frame, pd.DataFrame)
+            or not frame.columns.is_unique
+            or set(columns) != set(frame)
+        ):
+            raise ValueError("Supply only date, symbol and daily price columns")
+        bars = frame[columns].copy(deep=True).reset_index(drop=True)
+        bars.attrs.clear()
+        bars["date"] = pd.to_datetime(bars["date"], utc=True)
+        bars["symbol"] = bars["symbol"].astype(str).str.strip().str.upper()
+        dates = pd.DatetimeIndex(bars["date"].unique()).sort_values()
+        if (
+            len(dates) < 3
+            or dates.hasnans
+            or not dates.equals(dates.normalize())
+            or any(
+                not g.is_monotonic_increasing or not g.is_unique
+                for _, g in bars.groupby("symbol")["date"]
+            )
+        ):
+            raise ValueError("Use unique increasing daily UTC dates per instrument")
+        return bars, dates
+
+    train, first = snapshot(train_data)
+    test, last = snapshot(test_data)
+    if first[-1] >= last[0]:
+        raise ValueError("Holdout dates must strictly follow training dates")
+    symbols = list(train["symbol"].unique())
+    options.setdefault("instruments", symbols)
+    if set(symbols) != set(test["symbol"]) or set(symbols) != set(options["instruments"]):
+        raise ValueError("Use the same explicit instruments in both accounts")
+
+    def check_options(model: Any) -> None:
+        from backtester.mixins.reporting import _evidence
+
+        attributes = {
+            "risk_free_rate": "_risk_free_rate",
+            "risk_model": "_risk_model",
+            "rebalance_policy": "_rebalance_policy",
+            "max_position_size": "_target_cap",
+        }
+        for key, requested in options.items():
+            if requested is None:
+                continue
+            if key == "equity_symbols":
+                if model._equity_symbols != {s.strip().upper() for s in requested}:
+                    raise ValueError("The strategy changed equity_symbols")
+                continue
+            if key == "contract_specs":
+                if any(
+                    model.contract_specs.get(str(s).upper()) != spec
+                    for s, spec in requested.items()
+                ):
+                    raise ValueError("The strategy changed contract_specs")
+                continue
+            owner = (
+                model.fill_engine
+                if key
+                in {
+                    "fill_at",
+                    "max_volume_participation",
+                    "volume_lookback",
+                    "expected_open_volume_fraction",
+                }
+                else model
+            )
+            actual = getattr(owner, attributes.get(key, key), None)
+            if _evidence(actual) != _evidence(requested):
+                raise ValueError(f"The strategy changed the supplied {key}")
+
+    async def execute(bars: pd.DataFrame, dates: pd.DatetimeIndex) -> RunResult:
+        expected = load_local_data(
+            bars,
+            instruments=options["instruments"],
+            price_basis=options.get("price_basis") or "total_return",
+        )["local_data"]["sha256"]
+        model = strategy(
+            **deepcopy(options),
+            source="local",
+            local_data=bars,
+            csv_config=False,
+            backtest_period={"start": str(dates[0].date()), "end": str(dates[-1].date())},
+            skip_analysis=True,
+            show_text_reports=False,
+            save_text_reports=False,
+            save_portfolio_plots=False,
+            show_portfolio_plots=False,
+        )
+        if getattr(model, "_run_started_at", None) is not None:
+            raise ValueError("Expected a fresh holdout account")
+        name = model.strategy_name
+        if not name or Path(name).name != name or name in (".", ".."):
+            raise ValueError("Use a single strategy name for a holdout")
+        check_options(model)
+        # Ordinary runs archive before returning. Isolate that output even with QJ_OUTPUT_DIR.
+        with TemporaryDirectory() as folder:
+            model._reports_directory = folder
+            model._plots_directory = folder
+            result = await model.run_strategy()
+        check_options(model)
+        if model.execution_mode == "weights":
+            effective = getattr(model.portfolio_data, "cash_buffer", None)
+            if (
+                effective is None
+                or isinstance(effective, pd.Series)
+                or effective != model.cash_buffer
+            ):
+                raise ValueError("The effective cash_buffer changed during the holdout run")
+        if (
+            not isinstance(result, RunResult)
+            or result._model is not model
+            or result._manifest.get("dataset_sha256") != expected
+        ):
+            raise ValueError("The account did not use the frozen local dataset")
+        nav = result._nav()
+        index = pd.to_datetime(nav.index, utc=True)
+        if not index.equals(dates[: len(index)] if nav.iloc[-1] <= 0 else dates):
+            raise ValueError("The account dates do not match the supplied sessions")
+        return result
+
+    def contract(result: RunResult) -> str:
+        manifest = deepcopy(result._manifest)
+        manifest.pop("dataset_sha256")
+        manifest.pop("configuration_sha256")
+        manifest["configuration"].pop("backtest_period")
+        return fingerprint(manifest)
+
+    training = await execute(train, first)
+    baseline = contract(training)
+    data = deepcopy((await training.research(config=deepcopy(cfg))).data)
+    if "liquidation" in (data.get("diagnostics") or {}):
+        data["unavailable"] = {"holdout": "Training account ended in insolvency"}
+        return ResearchReport(data)
+    data["unavailable"].pop("holdout", None)
+    data["holdout"] = {
+        "start": str(last[0]),
+        "independence": "Separate local accounts",
+        "scope": "Fresh capital and warm-up. External data and selection remain unverified.",
+    }
+    digest = fingerprint(data)
+    testing = await execute(test, last)
+    if (
+        testing._model is training._model
+        or testing._account is training._account
+        or contract(testing) != baseline
+    ):
+        raise ValueError("The holdout account or strategy settings changed")
+    result = await testing.research(config=deepcopy(cfg))
+    result.data["holdout"] = {**data["holdout"], "audit": digest}
+    result.data.get("unavailable", {}).pop("holdout", None)
+    pending = [result]
+
+    def reveal(current: dict[str, Any]) -> ResearchReport:
+        if fingerprint(current) != digest:
+            raise ValueError("The frozen training report changed")
+        if not pending:
+            raise ValueError("Only a single holdout reveal is permitted")
+        return pending.pop()
+
+    return ResearchReport(data, reveal)

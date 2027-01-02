@@ -1,5 +1,16 @@
 # QuantJourney Backtester Changelog
 
+## 0.24.0 - 2027-01-02
+
+- Require a decision date for observations and financial statements. Bound the quarterly view to the actual decision.
+- Support explicit USD stock declarations in `equity_symbols`. Reject conflicts with known instrument terms.
+- Add `run_holdout` for two time-ordered local accounts. Freeze the training report before the test run.
+
+### Migration
+
+Pass `decision_date` for a single observation or a complete history. The historical examples use the last visible session as the cutoff.
+Declare ordinary USD equities explicitly. Use `contract_specs` for other contracts. Keep the existing research cutoff for retrospective analysis only.
+
 ## 0.23.1 - 2027-01-02
 
 - Limit target weights after the last risk model. Leave excluded inverse-volatility allocations in cash.

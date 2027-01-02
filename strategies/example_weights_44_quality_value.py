@@ -41,7 +41,7 @@ class QualityValue(FundamentalBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         self.portfolio_data.cash_buffer = self.reserve
         decisions = quarter_ends(self)
-        panel = self.fundamentals_at(decisions)
+        panel = self.fundamentals_at(decisions, decision_date=self.universe.dates[-1])
         valid = eligible(panel, self.required_fields)
         quality = combine(
             rank(winsorize(panel["operating_margin"].where(valid))),

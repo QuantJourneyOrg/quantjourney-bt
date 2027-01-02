@@ -29,6 +29,7 @@ Licensed under the Apache License 2.0.
 
 import logging
 import os
+import re
 import time
 import uuid
 import warnings
@@ -41,6 +42,7 @@ import numpy as np
 import pandas as pd
 
 from backtester.execution.contract_spec import (
+    COMMON_SPECS,
     ContractSpec,
     contract_spec_from_mapping,
     get_contract_spec,
@@ -318,6 +320,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         commission_scheme: Any = None,  # CommissionScheme instance
         weight_cost_model: Any = None,  # WeightCostModel instance for weight-mode implied trades
         contract_specs: dict[str, ContractSpec] | None = None,
+        equity_symbols: list[str] | None = None,
         fill_at: str | None = None,  # defaults to open; policy timing for weight-orders
         max_volume_participation: float | None = None,  # order-mode volume cap
         volume_lookback: int = 20,  # lagged ADV window for opening fills
@@ -695,6 +698,24 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.contract_specs = {
             str(symbol).upper(): spec for symbol, spec in (contract_specs or {}).items()
         }
+        self._equity_symbols: set[str] = set()
+        if equity_symbols is not None:
+            if not isinstance(equity_symbols, list) or self.base_currency != "USD":
+                raise ValueError("equity_symbols requires a list of USD equities")
+            for item in equity_symbols:
+                symbol = item.strip().upper() if isinstance(item, str) else ""
+                registered = COMMON_SPECS.get(symbol) or COMMON_SPECS.get(symbol.replace("-", ""))
+                if (
+                    not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,31}", symbol)
+                    or symbol not in self.instruments
+                    or symbol in self._equity_symbols
+                    or symbol in self.contract_specs
+                    or (registered and registered.asset_class.value != "equity")
+                    or symbol.endswith(("-USD", "-USDT", "-USDC"))
+                ):
+                    raise ValueError(f"Invalid or conflicting equity_symbols entry: {symbol!r}")
+                self._equity_symbols.add(symbol)
+                self.contract_specs[symbol] = registered or ContractSpec.equity(symbol)
         self.instrument_specs: dict[str, dict[str, Any]] = {}
         self.fill_engine = None
         self.execution_simulator: ExecutionSimulator | None = None
@@ -965,10 +986,28 @@ class Backtester(SDKClientMixin, ReportingMixin):
                 )
             self.instrument_specs[normalized_symbol] = dict(spec_payload)
         for symbol, spec_payload in self.instrument_specs.items():
-            if symbol in self.contract_specs:
+            if symbol in self.contract_specs and symbol not in self._equity_symbols:
                 continue
             try:
-                self.contract_specs[symbol] = contract_spec_from_mapping(symbol, spec_payload)
+                resolved = contract_spec_from_mapping(symbol, spec_payload)
+                if symbol in self._equity_symbols:
+                    from dataclasses import replace
+
+                    declared = self.contract_specs[symbol]
+                    # Provider labels may add information without changing the contract.
+                    enriched = replace(
+                        declared,
+                        provider_symbol=resolved.provider_symbol,
+                        exchange=resolved.exchange,
+                        calendar=resolved.calendar,
+                        instrument_type=resolved.instrument_type,
+                        base_currency=resolved.base_currency,
+                    )
+                    if resolved != enriched:
+                        raise ValueError(
+                            "Provider terms conflict with equity_symbols. Supply contract_specs."
+                        )
+                self.contract_specs[symbol] = resolved
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid instrument spec received for {symbol}: {exc}") from exc
 

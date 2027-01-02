@@ -63,9 +63,12 @@ class Quarterly:
         def decision_view(day: Any) -> Any:
             prefix = history[history <= day]
 
-            def panel(when: Any) -> Any:
-                if when.hasnans or (when > day).any():
-                    raise ValueError("Query exceeds the decision date")
+            def panel(when: Any, *, decision_date: Any = day) -> Any:
+                from backtester.observations import _validate_decision_date
+
+                # A caller can narrow the bound, but cannot move the study clock.
+                _validate_decision_date(when, decision_date)
+                _validate_decision_date(pd.DatetimeIndex([decision_date]), day)
                 key = tuple(when)
                 if key not in self.panels:
                     self.panels[key] = self.archive.align(when, study.symbols)

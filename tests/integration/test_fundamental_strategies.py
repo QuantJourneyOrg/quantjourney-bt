@@ -217,7 +217,7 @@ async def test_screen_selection_and_ledger(study, tmp_path, monkeypatch):
         history.loc[2:, "knowledge_from"] = "2024-04-01T10:00:00Z"
     strategy, benchmark = await run_study(study, archive=ARCHIVE, membership=history)
     days = strategy.selection.index
-    p = strategy.fundamentals_at(days)
+    p = strategy.fundamentals_at(days, decision_date=days[-1])
     valid = p["eligible"].copy()
     for field in study.required_fields:
         valid &= p[field].notna()
@@ -287,8 +287,12 @@ async def test_screen_late_filings_do_not_change_earlier_selections(study, tmp_p
     rows.to_csv(tmp_path / "revisions.csv", index=False)
     (tmp_path / "market_cap.csv").write_bytes(ARCHIVE.with_name("market_cap.csv").read_bytes())
     after, _ = await run_study(study, archive=tmp_path / "revisions.csv")
-    assert not before.fundamentals_at(before.selection.index)["operating_margin"].equals(
-        after.fundamentals_at(after.selection.index)["operating_margin"]
+    assert not before.fundamentals_at(
+        before.selection.index, decision_date=before.selection.index[-1]
+    )["operating_margin"].equals(
+        after.fundamentals_at(after.selection.index, decision_date=after.selection.index[-1])[
+            "operating_margin"
+        ]
     )
     for attr in ("scores", "selection", "weights"):
         pd.testing.assert_frame_equal(

@@ -60,7 +60,17 @@ Check `cash`, `margin_used` and `exposure_values`. A settled futures contract ha
 The margin requirement still reduces buying power.
 A fast weight replay uses the calculated account value. It does not reconstruct individual futures fills.
 
+## Declare standard USD stocks in 0.24.0
+
+List each symbol in both `instruments` and `equity_symbols`. Use this option only for standard USD stocks.
+For example, `equity_symbols=["BRK.B"]` applies the terms of `ContractSpec.equity("BRK.B")` to this run.
+A declaration cannot replace an explicit contract or convert a known derivative to a stock.
+The engine rejects conflicting provider terms. Use `contract_specs` for nonstandard terms.
+The manifest records the declarations and resolved contracts. The global registry does not change.
+
 ## Changelog
+
+- 2027-01-02 — Declare standard USD stocks (0.24.0) — ADR-431.
 
 - 2027-01-02 — Document futures settlement in the local candidate — ADR-431.
 

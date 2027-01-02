@@ -38,7 +38,7 @@ class QualityPriceMomentum(FundamentalBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         self.portfolio_data.cash_buffer = self.reserve
         decisions = quarter_ends(self)
-        panel = self.fundamentals_at(decisions)
+        panel = self.fundamentals_at(decisions, decision_date=self.universe.dates[-1])
         valid = eligible(panel, self.required_fields)
         close = self.data.get_feature("adj_close")
         momentum = (close.shift(21) / close.shift(252) - 1).loc[decisions]

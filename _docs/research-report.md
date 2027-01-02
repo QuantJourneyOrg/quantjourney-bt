@@ -162,7 +162,37 @@ For weight targets, the buffer scales gross exposure. It does not guarantee a ca
 Check `positions.attrs["units"]` for fast weights. Adjusted units use adjusted prices and can differ from actual share counts.
 A chart with no benchmark name uses `Benchmark`.
 
+## Run separate training and test accounts in 0.24.0
+
+A holdout is a later period that you reserve for a test. Supply two local tables of daily prices.
+Use the same symbols and the same price basis. Give each symbol unique, increasing dates at midnight UTC.
+Use only `date`, `symbol`, `open`, `high`, `low`, `close`, `adj_close` and `volume`.
+
+```python
+from backtester.research.report import run_holdout
+from strategies.example_weights_05_monthly_inverse_vol import MonthlyInverseVol
+
+training = await run_holdout(
+    MonthlyInverseVol, train_prices, test_prices,
+    config={"seed": 42, "permutations": 100},
+    execution_mode="weights", cash_buffer=0.05, indicators_config=[],
+)
+training.export_json("training.json")
+test = training.reveal_holdout()
+test.export_json("test.json")
+```
+
+The engine freezes the training report before it starts a second account. The test starts with fresh capital and its own warm-up.
+The engine checks dates, dataset hashes, strategy code and account settings. It allows one reveal per study object.
+The engine isolates both runs from ordinary report folders. It checks explicit settings before and after each run. It also checks the effective cash buffer in each weight account.
+Training insolvency prevents a test run. Test insolvency remains visible on reveal.
+The training export contains no test metrics. Keep the object until you reveal the test.
+The function cannot verify external data access or previous parameter selection. Repeating the study can invalidate the holdout.
+The older `holdout_start` option slices a completed account. Its independence remains `Not verified`.
+
 ## Changelog
+
+- 2027-01-02 — Run separate training and test accounts (0.24.0) — ADR-431.
 
 - 2027-01-02 — Interpret position units and account settings (0.23.1) — ADR-431.
 

@@ -190,6 +190,8 @@ def _manifest(model: Any, metadata: dict[str, Any]) -> dict[str, Any]:
             "benchmark",
         )
     }
+    if getattr(model, "_equity_symbols", None):
+        settings["equity_symbols"] = sorted(model._equity_symbols)
     if metadata["execution_mode"] == "orders":
         settings["cash_buffer"] = model._json_safe(getattr(model, "cash_buffer", None))
     settings.update(

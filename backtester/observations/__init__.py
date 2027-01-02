@@ -248,10 +248,10 @@ class ObservationData:
 
 def _validate_decision_date(index: pd.DatetimeIndex, decision_date: Any) -> None:
     if decision_date is None:
-        return
+        raise ValueError("An explicit decision_date is required for point and history queries")
     when = pd.to_datetime(decision_date, utc=True)
     dates = pd.to_datetime(index, utc=True)
-    if pd.isna(when) or dates.hasnans or (dates > when).any():
+    if not isinstance(when, pd.Timestamp) or pd.isna(when) or dates.hasnans or (dates > when).any():
         raise ValueError("Query exceeds the decision date")
 
 

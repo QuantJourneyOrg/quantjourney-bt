@@ -35,7 +35,7 @@ class SequentialScreen(FundamentalBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         self.portfolio_data.cash_buffer = self.reserve
         decisions = quarter_ends(self)
-        panel = self.fundamentals_at(decisions)
+        panel = self.fundamentals_at(decisions, decision_date=self.universe.dates[-1])
         valid = eligible(panel, self.required_fields)
         self.shortlist = top_n(panel["earnings_yield"].where(valid), 10)
         cash_return = panel["cash_return_on_assets"].where(self.shortlist)

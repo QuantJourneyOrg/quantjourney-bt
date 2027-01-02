@@ -234,7 +234,16 @@ Set an explicit integer seed for random assignments and permutation tests. Zero 
 Check metric schema `0.23.1`. Review the [risk limits](risk-management.md) before comparing old runs.
 Check the [account settings](research-report.md) for direct orders and fast weights.
 
+## Migrate point queries and research runs in 0.24.0
+
+All observation and filing queries require a decision timestamp. The last visible session can bound an explicit history request.
+Declare standard USD stocks with `equity_symbols`. For other instruments, supply full terms through `contract_specs`.
+Use [separate accounts](research-report.md) for a new holdout. Existing full-period reports retain their original interpretation.
+The metric schema remains `0.23.1`. The engine version and the metric schema identify different changes.
+
 ## Changelog
+
+- 2027-01-02 — Migrate point queries and research runs (0.24.0) — ADR-431.
 
 - 2027-01-02 — Migrate research consumers (0.23.1) — ADR-431.
 

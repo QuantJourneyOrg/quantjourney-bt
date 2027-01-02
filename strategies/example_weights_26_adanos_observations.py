@@ -24,7 +24,7 @@ from backtester.portfolio.rebalance import RebalancePolicy
 class AdanosSentiment(ObservationBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         prices = self.data.get_feature("adj_close")
-        observations = self.observations_at(prices.index)
+        observations = self.observations_at(prices.index, decision_date=prices.index[-1])
         active = (
             observations["usable"]
             & observations["found"].eq(True)

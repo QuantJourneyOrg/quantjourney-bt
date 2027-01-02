@@ -291,7 +291,7 @@ scores = rank(panel["operating_margin"])
 print(top_n(scores, 3))
 ```
 
-Use `FundamentalBacktester` with `fundamental_data=data` to access the same panel through `fundamentals_at(self.universe.dates)`.
+Use `FundamentalBacktester` with `fundamental_data=data` to access the same panel through `fundamentals_at(self.universe.dates, decision_date=self.universe.dates[-1])`.
 The example runner uses local prices or sample prices. A custom subclass can use the existing authenticated price source.
 For a value rule, pass a date-by-symbol DataFrame as `market_cap` to `from_dataframe`.
 Use `sector_neutralize` with historical classifications only. Keep `rank_ic` and `quantile_returns` outside signal generation.
@@ -463,7 +463,14 @@ Use `membership="unverified_fixed_universe"` to declare a fixed selection with n
 This declaration permits a study. It does not remove selection bias. The research report shows this limitation.
 The launcher cannot identify an undeclared custom selection algorithm. Check the eligibility mask before you rank the instruments.
 
+## Bound quarterly statement requests in 0.24.0
+
+The bundled studies request only statements through the last visible session.
+The quarterly validation view also enforces its own clock. A later caller date cannot extend that clock.
+
 ## Changelog
+
+- 2027-01-02 — Bound quarterly statement requests (0.24.0) — ADR-431.
 
 - 2027-01-02 — Document membership evidence in the local candidate — ADR-431.
 

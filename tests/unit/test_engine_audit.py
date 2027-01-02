@@ -686,6 +686,8 @@ def test_quarterly_strategy_sees_only_completed_history():
             view.fundamentals_at(dates[-1:], cut=dates[-1])
         with pytest.raises(ValueError, match="decision"):
             view.fundamentals_at(dates[-1:])
+        with pytest.raises(ValueError, match="decision"):
+            view.fundamentals_at(dates[-1:], decision_date=dates[-1])
         return pd.DataFrame(1.0, index=history, columns=["AAPL"])
 
     study = SimpleNamespace(
@@ -2692,3 +2694,85 @@ def test_patch_launcher_does_not_count_an_opening_zero():
     model.portfolio_data = SimpleNamespace(periods_per_year=252)
     model._apply_risk_model()
     assert model._risk_diagnostics["vol_target_warmup"] == 21
+
+
+def test_decision_date_is_mandatory_even_for_a_single_row():
+    from backtester.observations import ObservationBacktester
+    from backtester.observations.fundamentals import FundamentalBacktester
+
+    dates = pd.bdate_range("2026-01-05", periods=2, tz="UTC")
+    for getter in (ObservationBacktester.observations_at, FundamentalBacktester.fundamentals_at):
+        for index in (dates[:1], dates):
+            with pytest.raises(ValueError, match="decision"):
+                getter(SimpleNamespace(), index)
+            with pytest.raises(ValueError, match="decision"):
+                getter(SimpleNamespace(), index, decision_date=None)
+        with pytest.raises(ValueError, match="decision"):
+            getter(SimpleNamespace(), dates, decision_date=dates[-1] - pd.Timedelta(seconds=1))
+    view = SimpleNamespace(_panel={"sales": pd.DataFrame({"A": [1, 2]}, index=dates)})
+    panel = FundamentalBacktester.fundamentals_at(view, dates, decision_date=dates[-1])
+    assert panel["sales"]["A"].tolist() == [1, 2]
+
+
+def test_declared_equity_symbols_are_explicit_and_local_to_one_model():
+    from backtester import Backtester
+    from backtester.execution.contract_spec import ContractSpec, get_contract_spec
+
+    args = dict(
+        instruments=["BRK.B", "XYZ"], backtest_period={"start": "2026-01-05", "end": "2026-01-09"}
+    )
+    bt = Backtester(**args, equity_symbols=["brk.b", "XYZ"])
+    for symbol in args["instruments"]:
+        assert bt._contract_spec(symbol) == ContractSpec.equity(symbol)
+        with pytest.raises(ValueError, match="Unknown contract"):
+            get_contract_spec(symbol)
+    with pytest.raises(ValueError, match="equity_symbols"):
+        Backtester(
+            **args,
+            equity_symbols=["XYZ"],
+            contract_specs={"XYZ": ContractSpec.equity("XYZ", tick_size=0.05)},
+        )
+    for invalid in (["XYZ", "xyz"], ["ABCD"], "XYZ", [""]):
+        with pytest.raises(ValueError, match="equity_symbols"):
+            Backtester(**args, equity_symbols=invalid)
+    for symbol in ("ES", "BTC-USD", "EURUSD=X"):
+        with pytest.raises(ValueError, match="equity_symbols"):
+            Backtester(
+                instruments=[symbol],
+                equity_symbols=[symbol],
+                backtest_period=args["backtest_period"],
+            )
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, {"asset_class": "future", "multiplier": 10}, {"tick_size": 0.5}]
+)
+def test_declared_equity_checks_provider_economic_terms(changes):
+    import asyncio
+
+    from backtester import Backtester
+
+    model = Backtester(
+        source="sample",
+        instruments=["AAPL"],
+        equity_symbols=["AAPL"],
+        backtest_period={"start": "2025-01-02", "end": "2025-06-02"},
+    )
+    asyncio.run(model._fetch_market_data())
+    model._api_response["instrument_specs"] = {
+        "AAPL": {
+            "asset_class": "equity",
+            "exchange": "NASDAQ",
+            "provider_symbol": "AAPL",
+            **changes,
+        }
+    }
+    if changes:
+        with pytest.raises(ValueError, match="equity_symbols"):
+            asyncio.run(model._process_market_data())
+    else:
+        asyncio.run(model._process_market_data())
+        assert model._contract_spec("AAPL").exchange == "NASDAQ"
+        assert model._build_run_metadata()["manifest"]["configuration"]["equity_symbols"] == [
+            "AAPL"
+        ]

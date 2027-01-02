@@ -46,7 +46,7 @@ class Quality(FundamentalBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         self.portfolio_data.cash_buffer = self.reserve
         decisions = quarter_ends(self)
-        panel = self.fundamentals_at(decisions)
+        panel = self.fundamentals_at(decisions, decision_date=self.universe.dates[-1])
         valid = eligible(panel, self.required_fields)
         if self.score_method not in ("rank", "zscore"):
             raise ValueError("Choose rank or zscore")

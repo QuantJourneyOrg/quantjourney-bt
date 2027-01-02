@@ -21,7 +21,7 @@ Both use weight mode. The quarterly extension builds one observation history per
 | W26 | Define the sentiment rule, universe, dates and allocation. |
 
 The strategy enables observation handling through inheritance from `ObservationBacktester`.
-It passes an `ObservationData` as `observation_data`, then calls `observations_at(prices.index)`.
+It passes an `ObservationData` as `observation_data`, then calls `observations_at(prices.index, decision_date=prices.index[-1])`.
 The shared module returns selected rows and records their provenance automatically.
 `source="local"` selects price input. It does not enable sentiment handling by itself.
 
@@ -37,7 +37,7 @@ Its signal method selects usable observations, then applies visible business con
 ```python
 def _compute_signals(self):
     prices = self.data.get_feature("adj_close")
-    rows = self.observations_at(prices.index)
+    rows = self.observations_at(prices.index, decision_date=prices.index[-1])
     active = (
         rows["usable"] & rows["found"].eq(True)
         & rows["mentions"].gt(0) & rows["sentiment_score"].gt(0)
@@ -288,7 +288,15 @@ The maximum age is ten calendar days. Check `observation_date` and `age_days` in
 A legacy FMP file without those fields needs a new capture before a verified replay.
 Preserve the original file for the historical comparison.
 
+## Bound point queries and histories in 0.24.0
+
+Supply `decision_date` for each public query. Use an explicit UTC timestamp.
+For a history request, pass the last time the strategy can see. Each requested row must be at or before that time.
+Each row still uses its own availability date. The cutoff cannot prove that a custom strategy used only prior rows.
+
 ## Changelog
+
+- 2027-01-02 — Bound point queries and histories (0.24.0) — ADR-431.
 
 - 2027-01-02 — Document decision dates in the local candidate — ADR-431.
 

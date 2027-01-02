@@ -36,7 +36,7 @@ class AbsoluteScreen(FundamentalBacktester):
     def _compute_signals(self) -> pd.DataFrame:
         self.portfolio_data.cash_buffer = self.reserve
         decisions = quarter_ends(self)
-        panel = self.fundamentals_at(decisions)
+        panel = self.fundamentals_at(decisions, decision_date=self.universe.dates[-1])
         valid = eligible(panel, self.required_fields)
         selected = (
             (panel["operating_margin"] > self.margin_floor_pct / 100)
