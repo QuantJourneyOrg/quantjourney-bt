@@ -1,3 +1,6 @@
+# QuantJourney Backtester
+# Copyright (c) 2026 QuantJourney.
+# Licensed under the Apache License 2.0.
 """Reproducible research on a completed daily account. No network or plotting."""
 
 from __future__ import annotations

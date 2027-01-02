@@ -1,3 +1,6 @@
+# QuantJourney Backtester
+# Copyright (c) 2026 QuantJourney.
+# Licensed under the Apache License 2.0.
 """Regression checks for the equal-risk solver."""
 
 import numpy as np
