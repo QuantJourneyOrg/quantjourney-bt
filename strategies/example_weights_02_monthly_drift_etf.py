@@ -39,8 +39,8 @@ class MonthlyDriftETFTrend(Backtester):
     """ETF trend strategy with month-end rebalance and drift control."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        sma_fast = self.instruments_data.get_feature("SMA_50_close")
-        sma_slow = self.instruments_data.get_feature("SMA_200_close")
+        sma_fast = self.instruments_data.get_feature("SMA_50_adj_close")
+        sma_slow = self.instruments_data.get_feature("SMA_200_adj_close")
         valid = sma_fast.notna() & sma_slow.notna()
         return (sma_fast > sma_slow).astype(float).where(valid, 0.0)
 
@@ -57,6 +57,7 @@ async def main() -> None:
         strategy_name="ExampleWeights02_MonthlyDriftETF",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "EFA", "EEM", "TLT", "IEF", "GLD", "DBC", "VNQ"],
         backtest_period={"start": "2007-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

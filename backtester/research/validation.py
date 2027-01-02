@@ -51,29 +51,51 @@ class Quarterly:
         i = self.dates.get_loc(dates[0])
         history = self.dates[max(0, i - 252) : self.dates.get_loc(dates[-1]) + 1]
 
-        def panel(when: Any) -> Any:
-            key = tuple(when)
-            if key not in self.panels:
-                self.panels[key] = self.archive.align(when, study.symbols)
-            return eligible_quotes(
-                {k: v.copy() for k, v in self.panels[key].items()}, self.bars["close"]
+        boundary = (history[:-1].quarter != history[1:].quarter) | (
+            history[:-1].year != history[1:].year
+        )
+        decisions = history[:-1][boundary]
+        if decisions.empty:
+            raise ValueError("Include at least one quarter boundary")
+        rows = []
+        scored = False
+
+        def decision_view(day: Any) -> Any:
+            prefix = history[history <= day]
+
+            def panel(when: Any) -> Any:
+                if when.hasnans or (when > day).any():
+                    raise ValueError("Query exceeds the decision date")
+                key = tuple(when)
+                if key not in self.panels:
+                    self.panels[key] = self.archive.align(when, study.symbols)
+                return eligible_quotes(
+                    {k: v.copy() for k, v in self.panels[key].items()}, self.bars["close"].loc[:day]
+                )
+
+            return SimpleNamespace(
+                universe=SimpleNamespace(dates=prefix),
+                decision_date=day,
+                portfolio_data=SimpleNamespace(),
+                data=SimpleNamespace(get_feature=lambda key: self.bars[key].loc[prefix].copy()),
+                _rebalance_policy=self.policy,
+                _fundamental_data=SimpleNamespace(source=self.archive.source),
+                fundamentals_at=panel,
+                required_fields=study.required_fields,
+                **{self.parameter: slots},
+                reserve=study.reserve,
+                score_method=getattr(study, "score_method", "rank"),
+                reference=False,
             )
 
-        view = SimpleNamespace(
-            universe=SimpleNamespace(dates=history),
-            portfolio_data=SimpleNamespace(),
-            data=SimpleNamespace(get_feature=lambda key: self.bars[key].loc[history]),
-            _rebalance_policy=self.policy,
-            _fundamental_data=self.archive,
-            fundamentals_at=panel,
-            required_fields=study.required_fields,
-            **{self.parameter: slots},
-            reserve=study.reserve,
-            score_method=getattr(study, "score_method", "rank"),
-            reference=False,
-        )
-        view.signals = study._compute_signals(view)
-        weights = study._compute_weights(view).loc[dates, study.symbols]
+        for day in decisions:
+            view = decision_view(day)
+            view.signals = study._compute_signals(view)
+            scored |= not hasattr(view, "scores") or bool(view.scores.notna().any().any())
+            rows.append(study._compute_weights(view).loc[[day], study.symbols])
+        if not scored and self.archive.source != "empty":
+            raise ValueError("No eligible observations in the study")
+        weights = pd.concat(rows).reindex(dates, method="ffill", fill_value=0.0)
         if (
             not np.isfinite(weights).all().all()
             or (weights < 0).any().any()
@@ -709,9 +731,10 @@ def listed_study(study: Any, prices: Path, first: dict[str, str]) -> Any:
             self.session_id = self.dataset_id = None
             self._validate_data_completeness_response()
 
-        def fundamentals_at(self, dates: Any) -> dict[str, Any]:
+        def fundamentals_at(self, dates: Any, *, decision_date: Any = None) -> dict[str, Any]:
             return eligible_quotes(
-                super().fundamentals_at(dates), self.data.get_feature("adj_close")
+                super().fundamentals_at(dates, decision_date=decision_date),
+                self.data.get_feature("adj_close"),
             )
 
     return type(study.__name__, (ListedStudy, study), {})

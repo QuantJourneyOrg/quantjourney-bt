@@ -31,9 +31,11 @@ import logging
 import os
 import time
 import uuid
+import warnings
+from copy import copy
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -48,6 +50,8 @@ from backtester.mixins.sdk_client import SDKClientMixin
 from backtester.portfolio._time import normalize_time_index_like
 from backtester.portfolio.accounting.cash_yield import annual_cash_rate
 from backtester.portfolio.config import resolve_risk_free_rate
+from backtester.portfolio.corporate_actions import EquityEvents
+from backtester.portfolio.financing import Financing
 from backtester.version import __version__ as BACKTESTER_VERSION
 
 if TYPE_CHECKING:
@@ -335,6 +339,15 @@ class Backtester(SDKClientMixin, ReportingMixin):
         cash_yield_annual: float = 0.0,
         risk_free_rate: float | None = None,
         allow_partial_data: bool = False,
+        equity_events: EquityEvents | None = None,
+        financing: Financing | None = None,
+        price_basis: Literal["raw", "split_adjusted", "total_return"] | None = None,
+        cash_buffer: float | pd.Series = 0.05,
+        cost_profile: Literal["fixed_bps", "zero"] = "fixed_bps",
+        max_stale_exposure: float = 0.0,
+        expected_sessions: dict[str, pd.DatetimeIndex] | None = None,
+        allow_leverage: bool = False,
+        allow_unlimited_margin: bool = False,
         **kwargs: Any,
     ) -> None:
         # ── Reject unknown kwargs — silent swallowing hides typos like
@@ -398,6 +411,60 @@ class Backtester(SDKClientMixin, ReportingMixin):
                 resolved_rebalance_policy,
                 rebalance_at=RebalanceAt(fill_at),
             )
+
+        orders = execution_mode == "orders" or weight_execution == "orders"
+        if price_basis is None:
+            price_basis = (
+                "raw" if equity_events is not None or financing is not None else "total_return"
+            )
+        if price_basis not in ("raw", "split_adjusted", "total_return"):
+            raise ValueError("Invalid price_basis")
+        if not orders and price_basis == "raw":
+            raise ValueError("Use orders for raw execution and explicit corporate actions")
+        if type(allow_leverage) is not bool or type(allow_unlimited_margin) is not bool:
+            raise TypeError("Leverage and margin options require booleans")
+        if (
+            isinstance(max_stale_exposure, (bool, np.bool_))
+            or not np.isfinite(max_stale_exposure)
+            or max_stale_exposure < 0
+        ):
+            raise ValueError("max_stale_exposure must be finite and non-negative")
+        self.max_stale_exposure = float(max_stale_exposure)
+        self.expected_sessions = {
+            s: pd.DatetimeIndex(d).copy() for s, d in (expected_sessions or {}).items()
+        }
+        if any(
+            d.empty or d.hasnans or not d.is_unique or not d.is_monotonic_increasing
+            for d in self.expected_sessions.values()
+        ):
+            raise ValueError("expected_sessions requires ordered unique exchange dates")
+        self.allow_leverage = allow_leverage
+        self.allow_unlimited_margin = allow_unlimited_margin
+        if equity_events is not None or financing is not None:
+            if not orders or price_basis != "raw" or fill_at != "open" or cash_yield_annual:
+                raise ValueError(
+                    "Equity events and financing require raw next-open orders without cash yield"
+                )
+            if equity_events is None:
+                equity_events = EquityEvents("raw")
+            if not isinstance(equity_events, EquityEvents) or equity_events.price_basis != "raw":
+                raise ValueError("Only raw equity events are supported")
+            if financing is not None and not isinstance(financing, Financing):
+                raise TypeError("Expected Financing terms")
+        if isinstance(cash_buffer, pd.Series):
+            if (
+                cash_buffer.empty
+                or not cash_buffer.index.is_unique
+                or not cash_buffer.between(0, 1).fillna(False).all()
+            ):
+                raise ValueError("Invalid cash_buffer history")
+            cash_buffer = cash_buffer.copy()
+        elif isinstance(cash_buffer, (bool, np.bool_)) or not 0 <= cash_buffer <= 1:
+            raise ValueError("cash_buffer must be in [0,1]")
+        self.price_basis = price_basis
+        self.equity_events = equity_events
+        self.financing = financing
+        self.cash_buffer = cash_buffer
 
         # ── API credentials ──
         self.api_url = api_url.rstrip("/")
@@ -479,15 +546,17 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self._plots_directory = plots_directory
         self._theme_plots = os.environ.get("QJ_PLOT_THEME", theme_plots)
         self._plot_dpi = _env_int("QJ_PLOT_DPI", 300)
-        self._benchmark = {
-            "symbol": benchmark_symbol,
-            "name": benchmark_name
-            or (
-                "S&P 500 Index"
-                if benchmark_symbol == "^GSPC"
-                else f"{benchmark_symbol} (adj. close, total return)"
-            ),
-        }
+        if benchmark_name is None:
+            if benchmark_symbol == "^GSPC":
+                benchmark_name = "S&P 500 Index"
+            elif self._local_data_input is not None and price_basis == "split_adjusted":
+                benchmark_name = f"{benchmark_symbol} (split-adjusted close, price return)"
+            elif self._local_data_input is not None and price_basis == "raw":
+                # Local plots use adj_close even when the execution prices are raw.
+                benchmark_name = f"{benchmark_symbol} (local adj_close)"
+            else:
+                benchmark_name = f"{benchmark_symbol} (adj. close, total return)"
+        self._benchmark = {"symbol": benchmark_symbol, "name": benchmark_name}
         self._quiet = _env_flag("QJ_QUIET", False)
         self._no_reports = _env_flag(
             "QJ_NO_REPORTS",
@@ -533,7 +602,10 @@ class Backtester(SDKClientMixin, ReportingMixin):
         # truth. NOTE: despite the legacy name this is NOT expressed in basis
         # points: 0.0001 is the fraction equal to 1 bp. Name kept for API
         # compatibility; do not multiply by 1e-4 again.
-        self.TRANSACTION_COST_BPS = 0.0001  # fraction = 1 bp
+        if cost_profile not in ("fixed_bps", "zero"):
+            raise ValueError("Unknown cost_profile")
+        self.cost_profile: str = cost_profile
+        self.TRANSACTION_COST_BPS = 0.0 if cost_profile == "zero" else 0.0001
         weight_cost_model_explicit = weight_cost_model is not None
         if weight_cost_model is None:
             from backtester.portfolio.weight_cost import FixedBpsWeightCostModel
@@ -541,6 +613,16 @@ class Backtester(SDKClientMixin, ReportingMixin):
             weight_cost_model = FixedBpsWeightCostModel(
                 total_bps=self.TRANSACTION_COST_BPS * 10_000.0
             )
+        if not orders and weight_cost_model_explicit:
+            from backtester.portfolio.weight_cost import FixedBpsWeightCostModel
+
+            if isinstance(weight_cost_model, FixedBpsWeightCostModel):
+                if (weight_cost_model.total_bps == 0) != (cost_profile == "zero"):
+                    raise ValueError("Weight cost and cost_profile disagree")
+            elif cost_profile == "zero":
+                raise ValueError("Use the default weight model for cost_profile='zero'")
+            else:
+                self.cost_profile = type(weight_cost_model).__name__
         self.weight_cost_model = weight_cost_model
 
         # ── Execution mode ──
@@ -560,7 +642,24 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.execution_simulator: ExecutionSimulator | None = None
         if execution_mode == "orders" or weight_execution == "orders":
             from backtester.execution import FillEngine
+            from backtester.execution.commission import FixedBpsCommission, ZeroCommission
+            from backtester.execution.slippage import NoSlippage
 
+            if commission_scheme is None:
+                commission_scheme = (
+                    ZeroCommission() if cost_profile == "zero" else FixedBpsCommission(bps=1)
+                )
+            free = isinstance(commission_scheme, ZeroCommission) or (
+                isinstance(commission_scheme, FixedBpsCommission)
+                and commission_scheme.bps == 0
+                and commission_scheme.min_per_order == 0
+            )
+            if free != (cost_profile == "zero") or (
+                free and slippage_model is not None and not isinstance(slippage_model, NoSlippage)
+            ):
+                raise ValueError("Commission, slippage and cost_profile disagree")
+            if not free and not isinstance(commission_scheme, FixedBpsCommission):
+                self.cost_profile = type(commission_scheme).__name__
             self.fill_engine = FillEngine(
                 slippage=slippage_model,
                 commission=commission_scheme,
@@ -591,14 +690,16 @@ class Backtester(SDKClientMixin, ReportingMixin):
 
         # ── Risk model ──
         self._risk_model = risk_model  # None = no adjustment
-        if pre_trade_risk is None:
-            from backtester.risk.pre_trade import PreTradeRisk
+        from backtester.risk.pre_trade import PreTradeRisk
 
-            pre_trade_risk = PreTradeRisk(
-                max_margin_utilization=(
-                    1.0 if execution_mode == "weights" and weight_execution == "orders" else None
-                )
-            )
+        if pre_trade_risk is None:
+            pre_trade_risk = PreTradeRisk()
+        else:
+            pre_trade_risk = copy(pre_trade_risk)
+        if orders and not allow_unlimited_margin and pre_trade_risk.max_margin_utilization is None:
+            pre_trade_risk.max_margin_utilization = 1.0
+            if not getattr(pre_trade_risk, "_reserve_explicit", False):
+                pre_trade_risk.reserve_pending_orders = True
         self.pre_trade_risk = pre_trade_risk
         self._target_cap = max_position_size
         if max_position_size is not None:
@@ -687,6 +788,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.session_id: str | None = None
         self.dataset_id: str | None = None
         self._run_started_at: str | None = None
+        self._risk_diagnostics: dict[str, Any] = {}
         self._timings: dict[str, float] = {}
 
         logger.info(
@@ -840,6 +942,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.portfolio_data = PortfolioData(
             instruments=self.instruments_data,
             net_asset_value=nav_series,
+            cash_buffer=self.cash_buffer,
             risk_free_rate=self._risk_free_rate,
             periods_per_year=infer_periods_per_year(prices_df.index),
             _skip_initial_metrics=self._lite_init,
@@ -923,7 +1026,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
                             # Period-based indicators (SMA, EMA, RSI, etc.)
                             for period in periods:
                                 result = indicator_func(data=series, period=period)
-                                out_col = f"{func_name}_{period}_{col}"
+                                out_col = f"{func_name}_{period}_{col_name}"
                                 if isinstance(result, pd.Series):
                                     indicator_columns[(instrument, out_col)] = result.reindex(
                                         parameters.index
@@ -935,7 +1038,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
                                             raise ValueError(
                                                 "Indicator result columns must be unique"
                                             )
-                                        indicator_columns[(instrument, f"{rc}_{col}")] = (
+                                        indicator_columns[(instrument, f"{rc}_{col_name}")] = (
                                             output.reindex(parameters.index)
                                         )
                         else:
@@ -943,7 +1046,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
                             extra = {k: v for k, v in params.items() if k != "periods"}
                             result = indicator_func(data=series, **extra)
                             if isinstance(result, pd.Series):
-                                out_col = f"{func_name}_{col}"
+                                out_col = f"{func_name}_{col_name}"
                                 indicator_columns[(instrument, out_col)] = result.reindex(
                                     parameters.index
                                 )
@@ -952,8 +1055,8 @@ class Backtester(SDKClientMixin, ReportingMixin):
                                     output = result[rc]
                                     if not isinstance(output, pd.Series):
                                         raise ValueError("Indicator result columns must be unique")
-                                    indicator_columns[(instrument, f"{rc}_{col}")] = output.reindex(
-                                        parameters.index
+                                    indicator_columns[(instrument, f"{rc}_{col_name}")] = (
+                                        output.reindex(parameters.index)
                                     )
 
                     stored_columns = list(parameters.columns) + [
@@ -1803,6 +1906,10 @@ class Backtester(SDKClientMixin, ReportingMixin):
             fill_engine=self.fill_engine,
             ledger=ledger,
             pre_trade_risk=self.pre_trade_risk,
+            equity_events=self.equity_events,
+            financing=self.financing,
+            expected_sessions=self.expected_sessions,
+            max_stale_exposure=self.max_stale_exposure,
         )
         self.execution_simulator = simulator
         try:
@@ -1826,7 +1933,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         )
         self.portfolio_data.update_net_asset_value(result.nav)
         self.portfolio_data.update_positions(result.positions)
-        self._store_accounting_ledger(result.position_values, result.cash)
+        self._store_accounting_ledger(result.position_values, result.cash, result.receivables)
         self.portfolio_data.update_weights(result.exposure_weights)
         raw_returns = result.nav.pct_change()
         self.portfolio_data.returns = result.returns
@@ -1920,6 +2027,10 @@ class Backtester(SDKClientMixin, ReportingMixin):
             fill_engine=self.fill_engine,
             ledger=ledger,
             pre_trade_risk=self.pre_trade_risk,
+            equity_events=self.equity_events,
+            financing=self.financing,
+            expected_sessions=self.expected_sessions,
+            max_stale_exposure=self.max_stale_exposure,
         )
         planner = ExecutionRebalanceEngine(
             self._rebalance_policy,
@@ -1997,7 +2108,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         )
         self.portfolio_data.update_net_asset_value(result.nav)
         self.portfolio_data.update_positions(result.positions)
-        self._store_accounting_ledger(result.position_values, result.cash)
+        self._store_accounting_ledger(result.position_values, result.cash, result.receivables)
         self.portfolio_data.update_weights(result.exposure_weights)
         self.portfolio_data.returns = result.returns
         self.portfolio_data.returns_for_metrics = result.nav.pct_change().dropna()
@@ -2005,10 +2116,16 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self.portfolio_data.average_entry_price_history = result.average_entry_price_history
         self._store_accounting_risk(result)
 
-        self.portfolio_data.rebalance_decision_flags = planner.decision_flags
-        self.portfolio_data.rebalance_submission_flags = planner.submission_flags
-        self.portfolio_data.rebalance_fill_flags = planner.fill_flags
-        self.portfolio_data.rebalance_flags = planner.planned_execution_flags
+        self.portfolio_data.rebalance_decision_flags = planner.decision_flags.reindex(
+            result.nav.index
+        )
+        self.portfolio_data.rebalance_submission_flags = planner.submission_flags.reindex(
+            result.nav.index
+        )
+        self.portfolio_data.rebalance_fill_flags = planner.fill_flags.reindex(result.nav.index)
+        self.portfolio_data.rebalance_flags = planner.planned_execution_flags.reindex(
+            result.nav.index
+        )
         self._rebalance_stats = dict(planner.stats)
 
         self.portfolio_data.total_transaction_costs = self._fill_cost_history(result.nav.index)
@@ -2183,9 +2300,14 @@ class Backtester(SDKClientMixin, ReportingMixin):
         book.pre_trade_nav = nav
         book.implied_trade_values = values
 
-    def _store_accounting_ledger(self, position_values: pd.DataFrame, cash: pd.Series) -> None:
+    def _store_accounting_ledger(
+        self, position_values: pd.DataFrame, cash: pd.Series, receivables: pd.Series | None = None
+    ) -> None:
         """Store and validate NAV components, including lightweight test doubles."""
+        if self.portfolio_data is None:
+            raise RuntimeError("The portfolio has not been initialized")
         self.portfolio_data.position_values = position_values.copy()
+        self.portfolio_data.receivables = receivables.copy() if receivables is not None else None
         if hasattr(self.portfolio_data, "update_cash"):
             self.portfolio_data.update_cash(cash)
         else:
@@ -2193,8 +2315,19 @@ class Backtester(SDKClientMixin, ReportingMixin):
         if hasattr(self.portfolio_data, "assert_accounting_identity"):
             self.portfolio_data.assert_accounting_identity()
 
-    def _store_accounting_risk(self, result) -> None:
+    def _store_accounting_risk(self, result: Any) -> None:
         """Store margin and buying power, including on lightweight test doubles."""
+        if self.portfolio_data is None:
+            raise RuntimeError("The portfolio has not been initialized")
+        self.portfolio_data.funding_profile = dict(result.funding_profile)
+        self.portfolio_data.stale_mark_exposure = result.stale_mark_exposure
+        self.portfolio_data.missing_execution_prices = result.missing_execution_prices
+        if len(result.nav) and result.nav.iloc[-1] <= 0:
+            self._risk_diagnostics["liquidation"] = {
+                "reason": "insolvency",
+                "date": result.nav.index[-1].isoformat(),
+                "nav": float(result.nav.iloc[-1]),
+            }
         if hasattr(self.portfolio_data, "update_exposures"):
             self.portfolio_data.update_exposures(
                 exposure_values=result.exposure_values,
@@ -2302,8 +2435,17 @@ class Backtester(SDKClientMixin, ReportingMixin):
     def _instrument_price_frame(self, field: str, *, fallback: str) -> pd.DataFrame:
         try:
             return self.instruments_data.get_feature(field)
-        except Exception:
-            return self.instruments_data.get_feature(fallback)
+        except (KeyError, AttributeError) as exc:
+            if self.price_basis == "raw":
+                raise ValueError(f"{field} is required for raw execution") from exc
+            prices = self.instruments_data.get_feature(fallback)
+            if not isinstance(prices, pd.DataFrame):
+                raise TypeError("Expected a price frame") from exc
+            if "price_basis" not in self._risk_diagnostics:
+                message = f"Missing {field}. Execution used {fallback}."
+                self._risk_diagnostics["price_basis"] = message
+                warnings.warn(message, RuntimeWarning, stacklevel=2)
+            return prices
 
     @staticmethod
     def _updated_average_entry_price(
@@ -2351,6 +2493,14 @@ class Backtester(SDKClientMixin, ReportingMixin):
         all_dates = target_weights.index
 
         target_weights_inv = target_weights.multiply(1.0 - self._cash_reserve(all_dates), axis=0)
+
+        gross = target_weights_inv.abs().sum(axis=1)
+        if (gross > 1 + 1e-10).any() or (target_weights_inv < -1e-10).any().any():
+            if not self.allow_leverage:
+                raise ValueError("Short or leveraged fast weights require allow_leverage=True")
+            message = "Fast weights assume free financing and stock borrow"
+            self._risk_diagnostics["allow_leverage"] = message
+            warnings.warn(message, RuntimeWarning, stacklevel=2)
 
         # Asset returns for NAV/PnL accounting: NaN only INSIDE a gap, with
         # the resume-bar return bridged across it. The rebalance engine treats
@@ -2430,12 +2580,14 @@ class Backtester(SDKClientMixin, ReportingMixin):
             cost_model=self.weight_cost_model,
             contract_spec_resolver=self._contract_spec,
             settlement_currency=self.base_currency,
+            expected_sessions=self.expected_sessions,
+            max_stale_exposure=self.max_stale_exposure,
         )
 
         # Store results
         self.portfolio_data.update_net_asset_value(result.nav)
         self.portfolio_data.update_positions(result.positions)
-        self._store_accounting_ledger(result.position_values, result.cash)
+        self._store_accounting_ledger(result.position_values, result.cash, result.receivables)
         self.portfolio_data.update_weights(result.weights)
         self.portfolio_data.returns = result.returns
         self.portfolio_data.total_transaction_costs = cost_breakdown.total_cost
@@ -2445,7 +2597,24 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self._store_accounting_risk(result)
 
         # Store rebalance flags + stats on portfolio data
-        self.portfolio_data.rebalance_flags = rebal_flags
+        final_flags = rebal_flags.reindex(result.nav.index).copy()
+        self._return_weights = return_weights.reindex(result.nav.index)
+        if len(result.nav) and result.nav.iloc[-1] <= 0:
+            final_flags.iloc[-1] = False
+        self.portfolio_data.rebalance_flags = final_flags
+        blocked = close.reindex(result.nav.index).isna() & (
+            target_weights_inv.reindex(result.nav.index) - actual_weights.reindex(result.nav.index)
+        ).abs().gt(1e-10)
+        if self.portfolio_data is None:
+            raise RuntimeError("The portfolio has not been initialized")
+        self.portfolio_data.missing_execution_prices = tuple(
+            dict(
+                date=pd.Timestamp(blocked.index[int(row)]).isoformat(),
+                instrument=str(blocked.columns[int(col)]),
+                reason="Missing price for target",
+            )
+            for row, col in np.argwhere(blocked.to_numpy() & final_flags.to_numpy()[:, None])
+        )
         self._rebalance_stats = stats
 
         # Record trades (only rebalance-day changes)
@@ -2527,6 +2696,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self._timings = {}
         logger.info(f"═══ Running Cloud Strategy: {self.strategy_name} ═══")
         self._run_started_at = datetime.now(UTC).isoformat()
+        self._risk_diagnostics = {}
 
         # Data Operations (API-backed)
         stage_started = time.perf_counter()

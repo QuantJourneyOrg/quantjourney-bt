@@ -50,8 +50,8 @@ class IntradayEMAScalp1m(Backtester):
     """1-minute EMA(9/21) trend/cash strategy."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        fast = self.instruments_data.get_feature("EMA_9_close")
-        slow = self.instruments_data.get_feature("EMA_21_close")
+        fast = self.instruments_data.get_feature("EMA_9_adj_close")
+        slow = self.instruments_data.get_feature("EMA_21_adj_close")
         valid = fast.notna() & slow.notna()
         return (fast > slow).astype(float).where(valid, 0.0)
 
@@ -67,6 +67,7 @@ async def main() -> None:
         strategy_name="ExampleWeights08_IntradayEMAScalp1m",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2026-07-05", "end": "2026-07-11"},
         granularity="1m",

@@ -246,6 +246,15 @@ class ObservationData:
         ]
 
 
+def _validate_decision_date(index: pd.DatetimeIndex, decision_date: Any) -> None:
+    if decision_date is None:
+        return
+    when = pd.to_datetime(decision_date, utc=True)
+    dates = pd.to_datetime(index, utc=True)
+    if pd.isna(when) or dates.hasnans or (dates > when).any():
+        raise ValueError("Query exceeds the decision date")
+
+
 class ObservationBacktester(Backtester):
     """Opt-in weight strategy with automatic observation provenance."""
 
@@ -294,7 +303,10 @@ class ObservationBacktester(Backtester):
             else self._original_observation_strategy_type
         )
 
-    def observations_at(self, index: pd.DatetimeIndex) -> pd.DataFrame:
+    def observations_at(
+        self, index: pd.DatetimeIndex, *, decision_date: Any = None
+    ) -> pd.DataFrame:
+        _validate_decision_date(index, decision_date)
         aligned = self._observation_data.align(index, max_data_age_days=self._max_data_age_days)
         self._observation_calls.append(self._observation_data.provenance(aligned))
         return aligned

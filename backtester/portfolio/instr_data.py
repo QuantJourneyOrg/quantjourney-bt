@@ -11,6 +11,7 @@ Copyright (c) 2026 QuantJourney.
 Licensed under the Apache License 2.0.
 """
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -726,6 +727,20 @@ class InstrumentData:
         elif feature_name in ["signals", "positions", "weights"]:
             data = self._strategy_field_view(feature_name)
         else:
+            if feature_name.endswith("_close") and not feature_name.endswith("_adj_close"):
+                canonical = feature_name.removesuffix("_close") + "_adj_close"
+                fields = (
+                    self.parameters.columns.get_level_values(-1)
+                    if self.parameters is not None
+                    else []
+                )
+                if feature_name not in fields and canonical in fields:
+                    warnings.warn(
+                        f"Use {canonical} for the adjusted price indicator",
+                        DeprecationWarning,
+                        stacklevel=2,
+                    )
+                    feature_name = canonical
             # Check in all data types
             for attr in ["prices", "metrics", "parameters", "fundamentals"]:
                 if hasattr(self, attr):

@@ -32,6 +32,7 @@ class FundingBook:
         self.terms = terms
         self.history: list[dict[str, Any]] = []
         self.halted = False
+        self._liquidations: set[str] = set()
         self.debit = Decimal(0)
         self.borrow = Decimal(0)
         self.remaining: dict[str, Decimal] = {}
@@ -58,16 +59,28 @@ class FundingBook:
         if nav < gross * self.terms.maintenance or nav <= 0:
             self.halted = True
         if self.halted:
-            engine.cancel_all()
+            retained = set()
+            for pending in engine.pending_orders:
+                if pending.order_id in self._liquidations:
+                    retained.add(pending.instrument)
+                else:
+                    engine.cancel(pending.order_id)
             self.remaining = {s: number(q) for s, q in ledger.positions.items() if q}
             for symbol, qty in self.remaining.items():
+                if symbol in retained:
+                    continue
+                quantity = ledger.contract_spec(symbol).round_quantity(float(abs(qty)))
+                if not quantity:
+                    # A split can leave a residual below the contract minimum.
+                    continue
                 order = Order(
                     instrument=symbol,
-                    quantity=float(abs(qty)),
+                    quantity=quantity,
                     side=OrderSide.SELL if qty > 0 else OrderSide.BUY,
                     tag="maintenance",
                 )
                 engine.submit(order)
+                self._liquidations.add(order.order_id)
                 self.history.append(
                     dict(
                         session=day,

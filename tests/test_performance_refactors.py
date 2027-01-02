@@ -197,9 +197,7 @@ def test_ledger_resolves_each_immutable_contract_once() -> None:
 
 
 def test_default_contract_spec_lookup_reuses_immutable_instance() -> None:
-    assert get_contract_spec("unknown-performance-symbol") is get_contract_spec(
-        "UNKNOWN-PERFORMANCE-SYMBOL"
-    )
+    assert get_contract_spec("aapl") is get_contract_spec("AAPL")
 
 
 def test_cached_portfolio_returns_preserve_tracking_error_math() -> None:
@@ -238,7 +236,7 @@ def test_indicator_batch_avoids_fragmentation_and_preserves_values() -> None:
     parameters = pd.DataFrame(
         {
             ("S000", "existing"): pd.Series(1, index=dates, dtype="int64"),
-            ("S000", "SMA_2_close"): pd.Series(-1.0, index=dates),
+            ("S000", "SMA_2_adj_close"): pd.Series(-1.0, index=dates),
         },
     )
     parameters.columns.names = ["instrument", "parameter"]
@@ -257,7 +255,7 @@ def test_indicator_batch_avoids_fragmentation_and_preserves_values() -> None:
     expected_columns = list(parameters.columns)
     for symbol in symbols:
         for period in [2, 3]:
-            key = (symbol, f"SMA_{period}_close")
+            key = (symbol, f"SMA_{period}_adj_close")
             if key not in expected_columns:
                 expected_columns.append(key)
             pd.testing.assert_series_equal(
@@ -312,10 +310,10 @@ def test_indicator_batch_keeps_dataframe_outputs_alignment_and_error_continuatio
     actual = state.instruments_data.parameters
     close = prices[("AAPL", "adj_close")]
     for name, expected in {
-        "fast_close": close.rolling(2).mean(),
-        "slow_close": close * 2,
-        "FLAG_close": close > 11,
-        "level_close": close + 1,
+        "fast_adj_close": close.rolling(2).mean(),
+        "slow_adj_close": close * 2,
+        "FLAG_adj_close": close > 11,
+        "level_adj_close": close + 1,
     }.items():
         pd.testing.assert_series_equal(
             actual[("AAPL", name)], expected.reindex(parameters.index), check_names=False
@@ -342,7 +340,7 @@ def test_indicator_batch_handles_empty_parameter_frames() -> None:
         actual = state.instruments_data.parameters
         assert isinstance(actual.columns, pd.MultiIndex)
         pd.testing.assert_series_equal(
-            actual[("AAPL", "SMA_2_close")],
+            actual[("AAPL", "SMA_2_adj_close")],
             prices[("AAPL", "adj_close")].rolling(2).mean(),
             check_names=False,
         )

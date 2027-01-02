@@ -72,6 +72,10 @@ class FixedBpsSlippage:
 
     bps: float = 5.0
 
+    def __post_init__(self) -> None:
+        if any(not math.isfinite(x) or x < 0 for x in (self.bps,)):
+            raise ValueError("Invalid FixedBpsSlippage parameter")
+
     def compute(
         self,
         price: float,
@@ -97,6 +101,10 @@ class VolatilitySlippage:
     """
 
     vol_factor: float = 0.1
+
+    def __post_init__(self) -> None:
+        if any(not math.isfinite(x) or x < 0 for x in (self.vol_factor,)):
+            raise ValueError("Invalid VolatilitySlippage parameter")
 
     def compute(
         self,
@@ -128,6 +136,19 @@ class MarketImpactSlippage:
     sigma_daily: float = 0.02
     adv: float = 1_000_000.0
     eta: float = 0.1
+
+    def __post_init__(self) -> None:
+        if any(
+            not math.isfinite(x) or x < 0
+            for x in (
+                self.sigma_daily,
+                self.adv,
+                self.eta,
+            )
+        ):
+            raise ValueError("Invalid MarketImpactSlippage parameter")
+        if self.adv == 0:
+            raise ValueError("ADV must be positive")
 
     def compute(
         self,

@@ -74,6 +74,8 @@ async def main() -> None:
         strategy_name="ExampleWeights23_FXTimeSeriesMomentum",
         strategy_type="Long / Short FX Proxy",
         initial_capital=500_000,
+        cash_buffer=0.05,
+        allow_leverage=True,
         instruments=["EURUSD=X", "GBPUSD=X", "AUDUSD=X", "NZDUSD=X"],
         backtest_period={"start": "2010-01-04", "end": "2026-01-01"},
         benchmark_symbol="DX-Y.NYB",

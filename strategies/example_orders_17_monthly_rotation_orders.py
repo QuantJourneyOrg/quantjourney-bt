@@ -88,6 +88,7 @@ async def main() -> None:
         strategy_name="ExampleOrders17_MonthlyRotationOrders",
         strategy_type="Momentum Rotation",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "EFA", "EEM", "TLT", "IEF", "GLD", "DBC", "VNQ"],
         backtest_period={"start": "2007-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

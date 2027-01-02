@@ -55,7 +55,27 @@ It uses the current gross target on each row. Check the [migration guide](migrat
 Do not use the last iteration as an allocation. Earlier W19 results can change.
 Compare runs on identical prices with the [research report](research-report.md).
 
+## Risk diagnostics in 0.21.1
+
+Read `risk_diagnostics` in the run metadata. A missing estimate can change the allocation.
+
+| Model | Check | Effect |
+|---|---|---|
+| Risk parity | `risk_parity_fallback` | A date and a reason identify each failed estimate. The current gross target still applies. |
+| Position limit | `unrealized_long_exposure`, `unrealized_short_exposure` | Each field records the largest unmet budget on its side. A long reduction cannot increase a short sale. |
+| Volatility target | `vol_target_warmup`, `vol_target_fallback` | Check the initial window length and the dates with insufficient returns. |
+| Inverse volatility | `inverse_vol_warmup`, `inverse_vol_excluded` | Check the initial window length and the exclusion counts by instrument. |
+
+A position limit redistributes the excess until all eligible names reach the limit or the excess is zero.
+An unmet budget can change both gross and net exposure.
+The volatility target uses the smaller of the leverage limit and the target divided by measured volatility.
+After the initial window, missing estimates cannot increase leverage.
+Inverse volatility requires a complete return window after the initial window.
+The minimum volatility applies only to a measured estimate.
+
 ## Changelog
+
+- 2027-01-02 — Document risk diagnostics in the local candidate — ADR-431.
 
 - 2027-01-02 — Keep current exposure and record missing risk estimates — ADR-431.
 

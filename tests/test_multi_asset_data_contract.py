@@ -163,6 +163,7 @@ def test_negative_futures_price_preserves_nav_cash_ledger_identity() -> None:
     }
     spec = ContractSpec.future("CL=F", multiplier=1_000.0, tick_size=0.01)
     strategy = BuyAndHoldFuture(
+        cost_profile="zero",
         instruments=["CL=F"],
         backtest_period={"start": "2020-04-17", "end": "2020-04-23"},
         execution_mode="orders",

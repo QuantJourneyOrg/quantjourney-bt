@@ -71,6 +71,10 @@ def _run(
     **kwargs,
 ):
     instruments = list(close.columns)
+    # These fixtures isolate fills from fees unless a test specifies a commission.
+    kwargs.setdefault(
+        "cost_profile", "fixed_bps" if kwargs.get("commission_scheme") is not None else "zero"
+    )
     strategy = _WeightsStrategy(
         api_key="test",
         instruments=instruments,
@@ -81,7 +85,9 @@ def _run(
         initial_capital=initial_capital,
         execution_mode="weights",
         weight_execution="orders",
-        contract_specs=contract_specs,
+        contract_specs=contract_specs
+        if contract_specs is not None
+        else {s: ContractSpec.equity(s) for s in instruments if s in {"A", "B", "C"}},
         **kwargs,
     )
     open_ = close if open_ is None else open_
@@ -141,6 +147,7 @@ def test_target_from_close_t_fills_at_next_close_not_same_bar() -> None:
         close=close,
         weights=weights,
         pre_trade_risk=PreTradeRisk(),
+        allow_unlimited_margin=True,
     )
 
     first_order = strategy.fill_engine.order_history[0]
@@ -294,6 +301,7 @@ def test_pending_target_waits_through_gap_without_ghost_pnl() -> None:
         initial_capital=10_000.0,
         rebalance_policy=RebalancePolicy(frequency=None),
         pre_trade_risk=PreTradeRisk(),
+        allow_unlimited_margin=True,
     )
 
     assert strategy.fill_engine.fill_history[0].timestamp == dates[2]
@@ -318,6 +326,7 @@ def test_unchanged_daily_target_keeps_pending_order_through_dark_bar() -> None:
         weights=weights,
         initial_capital=10_000.0,
         pre_trade_risk=PreTradeRisk(),
+        allow_unlimited_margin=True,
     )
 
     assert len(strategy.fill_engine.order_history) == 2
@@ -392,6 +401,7 @@ def test_total_transaction_costs_include_economic_slippage() -> None:
         slippage_model=FixedBpsSlippage(bps=100.0),
         commission_scheme=FixedBpsCommission(bps=100.0),
         pre_trade_risk=PreTradeRisk(),
+        allow_unlimited_margin=True,
     )
 
     fill = strategy.fill_engine.fill_history[0]

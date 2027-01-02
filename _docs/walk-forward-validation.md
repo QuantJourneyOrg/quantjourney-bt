@@ -1,6 +1,6 @@
 Tags: backtester, walk-forward-validation
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -44,7 +44,32 @@ Compare costs at each boundary. Keep rolling rank stability separate from [symme
 
 [Implementation](../backtester/walkforward/statistics/aggregation.py) · [Related checks](../tests/test_walkforward_statistics.py)
 
+## Trial and fold checks in 0.22.0
+
+A trial must return one finite account value for each training session in time order.
+The optimizer rejects any date outside that period. It also rejects duplicate or missing dates.
+The fold runner supplies the reference calendar. A standalone optimizer uses weekdays unless you give `expected_sessions`.
+The same date checks apply to the training and test periods of a refit.
+An explicit local input supplies a copy of the rows in the trial window.
+The factory receives a `local_data` frame, also for a CSV or Parquet file.
+The optimizer limits a supplied benchmark series to the same dates.
+The refit receives the training and test rows for its fold.
+Keep each signal causal. A custom factory can still read other files or use later rows within the window.
+
+A warm start supplies parameters. The optimizer measures their score again on the current training data.
+Check `origin`, `state` and `reason` in each trial. The walk-forward objective maximizes Sharpe.
+Failed test candidates receive the lowest rank. Equal failures share the same rank.
+Use `walk_forward_top_k_rank_failure_rate`. The deprecated `pbo` property warns and returns `None`.
+The expected maximum Sharpe has a floor of zero. The trial count must cover all finite scores.
+
+A fold measures drawdown from the initial capital. Annual growth requires a dated base and 20 sessions.
+The synthetic mean of overlapping periods has no headline score, confidence interval or selection probability.
+Separate refits cannot prove that one account paid the cost of each switch.
+The report withholds the combined headline for these refits. Keep the individual fold results.
+
 ## Changelog
+
+- 2027-01-02 — Document trial and fold checks in the local candidate — ADR-431.
 
 - 2026-12-30 — Document walk forward validation in source version 0.20.0 — f80bf97.
 

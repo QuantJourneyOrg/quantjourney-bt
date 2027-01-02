@@ -20,6 +20,7 @@ Licensed under the Apache License 2.0.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -61,6 +62,17 @@ class PerShareCommission:
     min_per_order: float = 1.0
     max_pct: float = 0.005  # max as fraction of notional (0.5%)
 
+    def __post_init__(self) -> None:
+        if any(
+            not math.isfinite(x) or x < 0
+            for x in (
+                self.cost_per_share,
+                self.min_per_order,
+                self.max_pct,
+            )
+        ):
+            raise ValueError("Invalid PerShareCommission parameter")
+
     def compute(self, price: float, quantity: float, notional: float) -> float:
         raw = abs(quantity) * self.cost_per_share
         capped = min(raw, abs(notional) * self.max_pct) if self.max_pct else raw
@@ -78,6 +90,16 @@ class FixedBpsCommission:
 
     bps: float = 1.0
     min_per_order: float = 0.0
+
+    def __post_init__(self) -> None:
+        if any(
+            not math.isfinite(x) or x < 0
+            for x in (
+                self.bps,
+                self.min_per_order,
+            )
+        ):
+            raise ValueError("Invalid FixedBpsCommission parameter")
 
     def compute(self, price: float, quantity: float, notional: float) -> float:
         raw = abs(notional) * self.bps / 10_000
@@ -104,6 +126,17 @@ class TieredCommission:
 
     tiers: list[tuple[float, float]]
     min_per_order: float = 0.35
+
+    def __post_init__(self) -> None:
+        if any(not math.isfinite(x) or x < 0 for x in (self.min_per_order,)):
+            raise ValueError("Invalid TieredCommission parameter")
+        last = 0.0
+        if not self.tiers:
+            raise ValueError("At least one tier is required")
+        for bound, rate in self.tiers:
+            if not bound > last or not math.isfinite(rate) or rate < 0:
+                raise ValueError("Invalid commission tier")
+            last = bound
 
     def compute(self, price: float, quantity: float, notional: float) -> float:
         qty_remaining = abs(quantity)

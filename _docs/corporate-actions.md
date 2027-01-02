@@ -1,6 +1,6 @@
 Tags: backtester, corporate-actions
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -16,11 +16,15 @@ Pass `equity_events=EquityEvents("raw", actions, membership)` to `ExecutionSimul
 Use unit equity contracts, `fill_at="open"`, zero separate cash yield and the same ordered symbols in the ledger and price columns.
 Pass aligned raw open, high, low, close and volume tables to `run`.
 Supply unique, increasing session labels at midnight UTC. The engine trusts your price basis declaration.
-The high-level strategy launcher and weight-only calculations do not enable this mode automatically.
+The `Backtester` constructor also accepts these events in both order modes.
+Use `execution_mode="orders"` or `execution_mode="weights", weight_execution="orders"`.
+Set `price_basis="raw"` and `fill_at="open"`. Fast weight calculations reject explicit events.
 
 Create each event with `Action(symbol, session, known_at, kind, value, pay_session=None)`.
 The session must exist in the price index. The timezone-aware announcement must precede that session strictly.
-Use at most one action per symbol per session. The engine rejects events after a delisting.
+Use at most one action of each kind per symbol per session.
+On the same date the engine applies the split first, the dividend second and the delisting last.
+A dividend on the split date uses the new share count. The engine rejects events after a delisting.
 Supply a finite `Decimal` value using these units.
 
 | Kind | Value | Before the opening fills |
@@ -80,11 +84,35 @@ assert result.nav.iloc[-1] == 96
 The split cancels the second purchase. Four shares settle for 16. The account holds 80 + 16 = 96.
 Settlement changes the ledger directly. Reconcile the event history as well as the trade blotter.
 A held equity without a valid closing mark or a settlement stops the run.
-The simulator cannot infer missing events or detect stale prices. [Membership removal](cross-sectional.md#membership-at-execution) alone pays nothing.
+The simulator cannot infer missing events. Check [missing marks](data-validation.md) separately. [Membership removal](cross-sectional.md#membership-at-execution) alone pays nothing.
 
 [Event rules](../backtester/portfolio/corporate_actions.py) · [Fill engine](../backtester/execution/fill_engine.py) · [Ledger](../backtester/portfolio/accounting/ledger.py) · [Simulator](../backtester/execution/simulator.py)
 
+## Launcher settings in 0.22.0
+
+Supply the same dated actions for each execution that you compare.
+The `Backtester` constructor can pass an `EquityEvents` object to the simulator.
+
+```python
+from backtester.portfolio.corporate_actions import EquityEvents
+
+settings = dict(
+    execution_mode="orders",
+    price_basis="raw",
+    equity_events=EquityEvents("raw", actions, membership),
+    fill_at="open",
+    cash_buffer=0.05,
+)
+```
+
+Use your verified `actions` and `membership` in this example. Pass `**settings` to your strategy constructor.
+A direct order specifies its own quantity. The cash buffer scales weight targets.
+Inspect `portfolio_data.receivables` before you compare cash and account value.
+See the [account reconciliation](portfolio-accounting.md) and [launcher tests](../tests/unit/test_engine_audit.py).
+
 ## Changelog
+
+- 2027-01-02 — Document launcher settings in the local candidate — ADR-431.
 
 - 2026-12-30 — Document raw equity events in 0.19.0 and split treatment in 0.20.0 — 6709812, f80bf97.
 

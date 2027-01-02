@@ -51,8 +51,8 @@ class IntradaySMATrend1h(Backtester):
     """Hourly SMA(10/30) trend/cash strategy."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        fast = self.instruments_data.get_feature("SMA_10_close")
-        slow = self.instruments_data.get_feature("SMA_30_close")
+        fast = self.instruments_data.get_feature("SMA_10_adj_close")
+        slow = self.instruments_data.get_feature("SMA_30_adj_close")
         valid = fast.notna() & slow.notna()
         return (fast > slow).astype(float).where(valid, 0.0)
 
@@ -68,6 +68,7 @@ async def main() -> None:
         strategy_name="ExampleWeights09_IntradaySMATrend1h",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2026-05-11", "end": "2026-07-11"},
         granularity="1h",

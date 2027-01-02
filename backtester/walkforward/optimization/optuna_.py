@@ -38,7 +38,6 @@ Licensed under the Apache License 2.0.
 
 from __future__ import annotations
 
-import inspect
 import logging
 import time
 from collections.abc import Callable
@@ -47,7 +46,6 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from backtester.portfolio.config import resolve_risk_free_rate
 from backtester.sdk.client import MissingCredentialsError
 from backtester.walkforward.optimization.result import (
     OptimizationResult,
@@ -247,6 +245,10 @@ class OptunaOptimizer:
         self._n_trials = n_trials
         self._n_jobs = n_jobs
         self._timeout = timeout
+        if objective == "sharpe" and (
+            direction != "maximize" or (directions and directions[0] != "maximize")
+        ):
+            raise ValueError("Sharpe must be maximized")
         self._objective = objective
         self._direction = direction
         self._directions = directions
@@ -355,20 +357,15 @@ class OptunaOptimizer:
             )
 
         # ── Warm-start: enqueue prior best trials ──
-        if self._warm_start_trials:
-            distributions = {
-                name: _make_distribution(spec) for name, spec in self._param_space.items()
-            }
-            for prior in self._warm_start_trials:
-                try:
-                    trial_obj = optuna.trial.create_trial(
-                        params=prior.get("params", {}),
-                        distributions=distributions,
-                        values=[prior.get("value", 0.0)],
-                    )
-                    study.add_trial(trial_obj)
-                except Exception as e:
-                    logger.warning("Warm-start trial skipped: %s", e)
+        for prior in self._warm_start_trials:
+            params = prior.get("params", {})
+            if set(params) != set(self._param_space):
+                raise ValueError("Warm start must match the current search space")
+            for name, spec in self._param_space.items():
+                distribution = _make_distribution(spec)
+                if not distribution._contains(distribution.to_internal_repr(params[name])):
+                    raise ValueError("Warm start outside the current search space")
+            study.enqueue_trial(dict(params), user_attrs={"origin": "warm_start"})
 
         # ── Objective ──
         def objective(trial: optuna.Trial) -> float | tuple[float, ...]:
@@ -419,6 +416,8 @@ class OptunaOptimizer:
                         value=float("-inf"),
                         duration_seconds=time.time() - trial_t0,
                         state="FAIL",
+                        origin=trial.user_attrs.get("origin", "search"),
+                        reason=str(e),
                     )
                 )
                 raise optuna.TrialPruned() from e
@@ -451,6 +450,7 @@ class OptunaOptimizer:
                 duration_seconds=trial_duration,
                 pruned=False,
                 state="COMPLETE",
+                origin=trial.user_attrs.get("origin", "search"),
             )
             trial_records.append(record)
 
@@ -600,6 +600,7 @@ class OptunaOptimizer:
         train_end: str,
         base_config: dict[str, Any],
         *,
+        expected_sessions: Any = None,
         risk_free_rate: float | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
@@ -629,31 +630,23 @@ class OptunaOptimizer:
         """
         import asyncio
 
-        def evaluate_fn(params: dict[str, Any]) -> float:
-            merged = {
-                **base_config,
-                **params,
-                "backtest_period": {"start": train_start, "end": train_end},
-            }
-            bt = backtester_factory(**merged)
-            # Same resolution as FoldRunner: the real Backtester exposes
-            # run_strategy(), lightweight test doubles expose run().
-            runner = getattr(bt, "run_strategy", None) or getattr(bt, "run", None)
-            if runner is None:
-                raise ValueError("backtester_factory result must provide run_strategy() or run()")
-            run_result = runner()
-            if inspect.isawaitable(run_result):
-                # Runs in the asyncio.to_thread worker — no active loop here.
-                asyncio.run(run_result)
-            nav = bt.portfolio_data.net_asset_value
-            from backtester.portfolio.calc.risk import sample_sharpe
+        if self._objective != "sharpe" or self._directions:
+            raise ValueError("Only maximum Sharpe has walk-forward inference")
 
-            returns = nav.pct_change(fill_method=None).iloc[1:]
-            periods = max(1, int(getattr(bt.portfolio_data, "periods_per_year", 252)))
-            rate = resolve_risk_free_rate(
-                risk_free_rate, getattr(bt.portfolio_data, "risk_free_rate", None)
+        from .grid import GridSearchOptimizer
+
+        def evaluate_fn(params: dict[str, Any]) -> float:
+            return asyncio.run(
+                GridSearchOptimizer._evaluate_backtest(
+                    backtester_factory,
+                    params,
+                    train_start,
+                    train_end,
+                    base_config,
+                    risk_free_rate,
+                    expected_sessions,
+                )
             )
-            return sample_sharpe(returns.to_numpy(dtype=float), rate / periods, periods)
 
         return await asyncio.to_thread(
             self.optimize_fn,

@@ -102,6 +102,7 @@ async def main() -> None:
         **_credentials(),
         strategy_name="ExampleOrders07_StopLimitBreakout",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2001-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

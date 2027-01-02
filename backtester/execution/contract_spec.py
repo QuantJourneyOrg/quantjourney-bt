@@ -310,6 +310,16 @@ class ContractSpec:
 
 # Pre-built specs for common instruments
 COMMON_SPECS: dict[str, ContractSpec] = {
+    # Listed cash instruments in the bundled studies.
+    **{
+        s: ContractSpec.equity(s)
+        for s in (
+            "A AAPL ABBV ABT ACGL ACN ADBE ADI ADM ADP ADSK AEE AEP AES AFL AIG AIZ AJG AKAM ALB "
+            "ALGN ALL ALLE AMAT AMCR AMD AME AMGN AMP AMT AMZN ANET AON AOS APA APD APH APO APTV "
+            "ARE ARES ATO AWK AXP AZO GOOGL LNT MMM MO T MSFT KO PEP "
+            "EWA EWC SPY QQQ IWM EFA EEM TLT IEF GLD DBC VNQ XLB XLE XLF XLI XLK XLP XLU XLV XLY"
+        ).split()
+    },
     # US Equity Index Futures
     "ES": ContractSpec.future("ES", multiplier=50, tick_size=0.25, margin=15_840),
     "NQ": ContractSpec.future("NQ", multiplier=20, tick_size=0.25, margin=21_000),
@@ -537,7 +547,9 @@ def _get_contract_spec_cached(key: str) -> ContractSpec:
     registered = COMMON_SPECS.get(key)
     if registered is None:
         registered = COMMON_SPECS.get(canonical)
-    return registered if registered is not None else ContractSpec.equity(key)
+    if registered is None:
+        raise ValueError(f"Unknown contract specification for {key}")
+    return registered
 
 
 def get_contract_spec(symbol: str) -> ContractSpec:

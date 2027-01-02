@@ -32,6 +32,54 @@ from backtester.walkforward.optimization.result import (
 logger = logging.getLogger(__name__)
 
 
+def _window_inputs(config: dict[str, Any], start: str, end: str) -> dict[str, Any]:
+    """Pass only the requested local observations to the user factory."""
+    from backtester.local_data import _read_observations
+
+    result = dict(config)
+    csv = result.get("data_csv")
+    if csv is not None and result.get("local_data") is not None:
+        raise ValueError("Specify only one of local_data and data_csv")
+    data = csv if csv is not None else result.get("local_data")
+    if data is not None:
+        frame, *_ = _read_observations(data, "csv" if csv is not None else None)
+        days = pd.to_datetime(frame["date"], utc=True, errors="raise")
+        keep = days.between(pd.Timestamp(start, tz="UTC"), pd.Timestamp(end, tz="UTC"))
+        result.pop("data_csv", None)
+        result["local_data"] = frame.loc[keep].copy()
+    benchmark = result.get("benchmark_returns")
+    if isinstance(benchmark, pd.Series):
+        result["benchmark_returns"] = benchmark.sort_index().loc[start:end].copy()
+    return result
+
+
+def _validate_sessions(
+    nav: pd.Series, train_start: str, train_end: str, expected_sessions: Any = None
+) -> None:
+    if not isinstance(nav, pd.Series) or not isinstance(nav.index, pd.DatetimeIndex):
+        raise ValueError("A trial must return dated account values")
+
+    def normalize(dates: Any) -> pd.DatetimeIndex:
+        return pd.DatetimeIndex(pd.to_datetime(dates, utc=True)).tz_localize(None)
+
+    actual = normalize(nav.index)
+    start, end = normalize([train_start, train_end]).normalize()
+    expected = (
+        pd.bdate_range(start, end) if expected_sessions is None else normalize(expected_sessions)
+    )
+    expected = expected[(expected.normalize() >= start) & (expected.normalize() <= end)]
+    if (
+        not len(actual)
+        or actual.hasnans
+        or not actual.is_unique
+        or not actual.is_monotonic_increasing
+        or not actual.equals(expected)
+    ):
+        raise ValueError("NAV dates differ from the required sessions")
+    if not np.isfinite(nav.to_numpy(dtype=float)).all():
+        raise ValueError("Incomplete NAV")
+
+
 class GridSearchOptimizer:
     """
     Exhaustive grid search over a discrete parameter space.
@@ -57,6 +105,8 @@ class GridSearchOptimizer:
         **kwargs: Any,
     ) -> None:
         self._param_grid = param_grid or {}
+        if objective != "sharpe" or kwargs.get("direction", "maximize") != "maximize":
+            raise ValueError("Only maximum Sharpe has walk-forward inference")
         self._objective = objective
         self._max_combinations = max_combinations
         self._seed = seed
@@ -136,6 +186,7 @@ class GridSearchOptimizer:
 
         for i, combo in enumerate(all_combos):
             params = dict(zip(keys, combo, strict=True))
+            reason = None
             trial_t0 = time.time()
             try:
                 score = float(evaluate_fn(params))
@@ -146,6 +197,7 @@ class GridSearchOptimizer:
                 MissingCredentialsError.reraise_if_required(e)
                 logger.warning("Grid trial %d failed for %s: %s", i, params, e)
                 score = -np.inf
+                reason = str(e)
                 state = "FAIL"
 
             trials.append(
@@ -155,6 +207,7 @@ class GridSearchOptimizer:
                     value=score,
                     duration_seconds=time.time() - trial_t0,
                     state=state,
+                    reason=reason,
                 )
             )
 
@@ -173,6 +226,7 @@ class GridSearchOptimizer:
         train_end: str,
         base_config: dict[str, Any],
         *,
+        expected_sessions: Any = None,
         risk_free_rate: float | None = None,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
@@ -198,10 +252,17 @@ class GridSearchOptimizer:
                 break
 
             params = dict(zip(keys, combo, strict=True))
+            reason = None
             trial_t0 = time.time()
             try:
                 score = await self._evaluate_backtest(
-                    backtester_factory, params, train_start, train_end, base_config, risk_free_rate
+                    backtester_factory,
+                    params,
+                    train_start,
+                    train_end,
+                    base_config,
+                    risk_free_rate,
+                    expected_sessions,
                 )
                 if not np.isfinite(score):
                     raise ValueError("Undefined objective")
@@ -210,6 +271,7 @@ class GridSearchOptimizer:
                 MissingCredentialsError.reraise_if_required(e)
                 logger.warning("Grid trial %d failed for %s: %s", i, params, e)
                 score = -np.inf
+                reason = str(e)
                 state = "FAIL"
 
             trials.append(
@@ -219,6 +281,7 @@ class GridSearchOptimizer:
                     value=score,
                     duration_seconds=time.time() - trial_t0,
                     state=state,
+                    reason=reason,
                 )
             )
 
@@ -248,6 +311,7 @@ class GridSearchOptimizer:
         train_end: str,
         base_config: dict[str, Any],
         risk_free_rate: float | None = None,
+        expected_sessions: Any = None,
     ) -> float:
         """Run one IS backtest for a param combo and return its Sharpe."""
         merged = {
@@ -255,7 +319,7 @@ class GridSearchOptimizer:
             **params,
             "backtest_period": {"start": train_start, "end": train_end},
         }
-        bt = backtester_factory(**merged)
+        bt = backtester_factory(**_window_inputs(merged, train_start, train_end))
         # Same resolution as FoldRunner: the real Backtester exposes
         # run_strategy(), lightweight test doubles expose run().
         runner = getattr(bt, "run_strategy", None) or getattr(bt, "run", None)
@@ -264,7 +328,10 @@ class GridSearchOptimizer:
         run_result = runner()
         if inspect.isawaitable(run_result):
             await run_result
+        if getattr(bt.portfolio_data, "stale_mark_exposure", {}).get("blocked"):
+            raise ValueError("Unverified valuation cannot enter trial rankings")
         nav = bt.portfolio_data.net_asset_value
+        _validate_sessions(nav, train_start, train_end, expected_sessions)
         from backtester.portfolio.calc.risk import sample_sharpe
 
         returns = nav.pct_change(fill_method=None).iloc[1:]

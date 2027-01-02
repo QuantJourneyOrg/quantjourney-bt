@@ -28,7 +28,7 @@ from backtester.execution.order_types import (
     OrderType,
 )
 from backtester.portfolio.accounting.cash_yield import cash_period_returns
-from backtester.portfolio.accounting.ledger import LedgerResult, PortfolioLedger
+from backtester.portfolio.accounting.ledger import LedgerResult, PortfolioLedger, _with_valuation
 from backtester.portfolio.corporate_actions import ActionBook, EquityEvents, number
 from backtester.portfolio.financing import Financing, FundingBook
 from backtester.risk.pre_trade import PreTradeRisk
@@ -59,7 +59,11 @@ class ExecutionSimulator:
         pre_trade_risk: PreTradeRisk | None = None,
         equity_events: EquityEvents | None = None,
         financing: Financing | None = None,
+        expected_sessions: Mapping[str, pd.DatetimeIndex] | None = None,
+        max_stale_exposure: float = 0.0,
     ) -> None:
+        self.expected_sessions = expected_sessions
+        self.max_stale_exposure = max_stale_exposure
         self.equity_events = equity_events
         self.financing = financing
         self.action_book: ActionBook | None = None
@@ -96,6 +100,7 @@ class ExecutionSimulator:
         self.pre_trade_nav: dict[object, float] = {}
         instruments = list(close.columns)
         all_dates = close.index
+        self.fill_engine.missing_execution_prices.clear()
         self.action_book = None
         if self.financing and self.equity_events is None:
             raise ValueError("Financing requires raw equity events")
@@ -157,6 +162,8 @@ class ExecutionSimulator:
             booked[id(receipt)] = amount
             return receipt
 
+        previous_spec = self.fill_engine.contract_spec
+        self.fill_engine.contract_spec = self.ledger.contract_spec
         self.fill_engine.book_fill = book
         self._external_pre_submit_check = previous_check
         self._external_pre_fill_check = previous_fill_check
@@ -196,6 +203,15 @@ class ExecutionSimulator:
                         liquidating=bool(self.funding_book and self.funding_book.halted),
                     )
                 active = self.fill_engine.pending_orders
+                if self.funding_book:
+                    # Orders created in response to this open cannot trade at that open.
+                    opening_nav, opening_values = self.ledger.mark_to_market(opening_marks)
+                    self._current_prices, closing_prices = opening_marks, self._current_prices
+                    self._current_nav = opening_nav
+                    self.funding_book.close(
+                        date, number(opening_nav), opening_values, self.ledger, self.fill_engine
+                    )
+                    self._current_prices = closing_prices
                 closing_marks = self._current_prices
                 for phase, execute in self.fill_engine.session_phases(bars, instruments, active):
                     self._risk_prices = closing_marks if phase == "close" else opening_marks
@@ -214,15 +230,7 @@ class ExecutionSimulator:
                 self._current_nav, position_values = self.ledger.mark_to_market(
                     self._current_prices
                 )
-                if self.action_book:
-                    for symbol, quantity in self.ledger.positions.items():
-                        if quantity and not self.ledger.is_valid_price(
-                            self._current_prices[symbol], symbol
-                        ):
-                            raise ValueError(
-                                "Held equity requires closing price or delisting event"
-                            )
-                if not (
+                if self._current_nav > 0 and not (
                     self.funding_book
                     and self.funding_book.close(
                         date,
@@ -245,8 +253,12 @@ class ExecutionSimulator:
                     position_values=position_values,
                     prices=self._current_prices,
                 )
+                if self._current_nav <= 0:
+                    self.fill_engine.cancel_all()
+                    break
         finally:
             self.fill_engine.book_fill = previous_book
+            self.fill_engine.contract_spec = previous_spec
             self.fill_engine.pre_submit_check = previous_check
             self.fill_engine.price_validator = previous_price_validator
             self.fill_engine.pre_fill_check = previous_fill_check
@@ -257,6 +269,8 @@ class ExecutionSimulator:
 
         describe = getattr(self.pre_trade_risk, "funding_profile", None)
         profile = describe() if callable(describe) else {"profile": "unknown"}
+        if self._current_nav <= 0:
+            profile = dict(profile, liquidation="insolvency")
         if self.action_book:
             profile = dict(profile, price_basis="raw", corporate_actions="explicit")
         if self.funding_book:
@@ -267,9 +281,55 @@ class ExecutionSimulator:
                 maintenance_halt=self.funding_book.halted,
                 unliquidated={k: str(v) for k, v in self.funding_book.remaining.items()},
             )
-        return replace(self.ledger.result(), funding_profile=profile)
+        result = replace(
+            self.ledger.result(),
+            funding_profile=profile,
+            missing_execution_prices=tuple(self.fill_engine.missing_execution_prices),
+        )
+        return _with_valuation(
+            result,
+            close,
+            self.ledger.contract_spec,
+            self.expected_sessions,
+            self.max_stale_exposure,
+        )
+
+    def _validate_contract(self, order: Order) -> None:
+        if order.instrument not in self.ledger.instruments:
+            raise ValueError("Order outside the instrument universe")
+        spec = self.ledger.contract_spec(order.instrument)
+        quantity = number(order.quantity)
+        if quantity < number(spec.min_quantity) or (
+            spec.quantity_step and quantity % number(spec.quantity_step)
+        ):
+            raise ValueError("Quantity violates contract minimum or step")
+        prices = [order.limit_price, order.stop_price, order.trail_amount, order.limit_offset]
+        if order.bracket is not None:
+            spec_bracket = order.bracket
+            prices.extend(
+                [
+                    spec_bracket.take_profit_price,
+                    spec_bracket.stop_loss_price,
+                    spec_bracket.stop_limit_price,
+                    spec_bracket.trail_amount,
+                    spec_bracket.stop_limit_offset,
+                ]
+            )
+            for pct in (
+                spec_bracket.stop_loss_pct,
+                spec_bracket.take_profit_pct,
+                spec_bracket.trail_percent,
+            ):
+                if pct is not None and not 0 < pct < 1:
+                    raise ValueError("Invalid bracket percentage")
+        for price in prices:
+            if price is not None and not self.ledger.is_valid_price(price, order.instrument):
+                raise ValueError("Invalid order price")
+            if price is not None and number(price) % number(spec.tick_size):
+                raise ValueError("Order price violates contract tick size")
 
     def _pre_submit_rejection_reason(self, order: Order) -> str | None:
+        self._validate_contract(order)
         if self._external_pre_submit_check is not None:
             reason = self._external_pre_submit_check(order)
             if reason:
@@ -318,11 +378,7 @@ class ExecutionSimulator:
             oco_pair_id=order.oco_pair_id,
             tag=f"fill_check:{order.order_id}",
         )
-        other_pending = [
-            pending
-            for pending in self.fill_engine.pending_orders
-            if pending.order_id != order.order_id
-        ]
+        other_pending = self.fill_engine.earlier_pending(order)
         decision = self.pre_trade_risk.evaluate(
             candidate,
             portfolio=snapshot,
@@ -337,7 +393,11 @@ class ExecutionSimulator:
         """Evaluate a deterministic trade list before adding any order."""
         candidates = []
         rejected_ids = []
+        if len({o.order_id for o in orders}) != len(orders):
+            raise ValueError("Duplicate order_id")
         for order in orders:
+            self.fill_engine._validate_order(order)
+            self._validate_contract(order)
             if self._external_pre_submit_check is not None:
                 reason = self._external_pre_submit_check(order)
                 if reason:
@@ -504,6 +564,15 @@ class TargetWeightOrderExecutor:
             self.rebalance_engine.record_target_reconciled(reason=self._active_reason)
             self._clear_active_target()
             return BatchSubmissionResult((), ())
+
+        for instrument, weight in (self._active_desired_weights or {}).items():
+            if (
+                not available[instrument]
+                and abs(weight - realized_weights.get(instrument, 0)) > 1e-10
+            ):
+                self.simulator.fill_engine.missing_execution_prices.append(
+                    dict(date=str(date), instrument=instrument, reason="Missing price for target")
+                )
 
         # Retain the original intent for retry when an unavailable leg resumes.
         orders = self._build_orders(

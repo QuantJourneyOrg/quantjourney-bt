@@ -1,6 +1,6 @@
 Tags: backtester, observations, local-data
 Created: 2026-11-04
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -274,7 +274,23 @@ Metadata failures stop the run. A strategy must call `observations_at`; evidence
 
 - [Check the input calendar and price basis](data-validation.md)
 
+## Decision dates in 0.22.0
+
+For each quarterly decision, the study receives a separate price history through that date.
+The study can request only statements available at the time of the decision.
+The study cannot replace the date limit in the query.
+
+Pass `decision_date` to `observations_at` or `fundamentals_at` to reject a later query.
+A quarterly validation call receives only the price history through that decision and the aligned filing data.
+The validation view has no archive reader.
+FMP and EODHD use a market capitalization observation from an earlier date.
+The maximum age is ten calendar days. Check `observation_date` and `age_days` in the market capitalization file.
+A legacy FMP file without those fields needs a new capture before a verified replay.
+Preserve the original file for the historical comparison.
+
 ## Changelog
+
+- 2027-01-02 — Document decision dates in the local candidate — ADR-431.
 
 - 2026-12-30 — Link the related engine examples — ADR-431.
 

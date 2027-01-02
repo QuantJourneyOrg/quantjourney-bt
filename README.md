@@ -2,10 +2,14 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.21.1**. [Check the migration guide](_docs/migration.md). [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+Source version: **0.22.0**. [Check changes since 0.21.0](_docs/migration.md). [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
 Current PyPI release: [**0.20.0**](https://pypi.org/project/quantjourney-bt/0.20.0/).
 
-For daily equity orders, use raw prices and explicit splits, dividend payments, delisting proceeds and historical membership. You can also set debit interest, short borrow rates and a maintenance margin rule. See [daily equity accounting](_docs/local-csv.md#raw-equity-order-accounts). These options require the Python execution simulator.
+For daily equity orders, use raw prices and explicit splits, dividend payments, delisting proceeds and historical membership. You can also set debit interest, short borrow rates and a maintenance margin rule. See [daily equity accounting](_docs/local-csv.md#raw-equity-order-accounts). Supply `equity_events` and `financing` to `Backtester` with `price_basis="raw"` and next-open orders.
+
+Version 0.22.0 charges one basis point by default. Set `cost_profile="zero"` for a zero-cost control.
+Both order modes cap margin at account equity by default. Fast short or leveraged targets require `allow_leverage=True`.
+See the [migration checklist](_docs/migration.md) before comparing versions.
 
 The repository includes **75 Python examples**. Explore [54 trading strategies](https://backtester.quantjourney.cloud/strategies), 16 research diagnostics and five validation or optimization workflows.
 The [nine fundamental strategies](#quarterly-fundamental-strategies) use quarterly reports to screen companies, compare peers and test price confirmation.

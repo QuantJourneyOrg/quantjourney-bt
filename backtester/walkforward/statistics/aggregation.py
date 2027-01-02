@@ -47,6 +47,9 @@ def aggregate_oos_returns(
     combined = combined.sort_index()
     nav = (1.0 + combined).cumprod()
 
+    for item in (combined, nav):
+        if "base" in fold_oos_returns[0].attrs:
+            item.attrs["base"] = fold_oos_returns[0].attrs["base"]
     method = "synthetic_overlap_mean" if overlap else "concatenated_windows"
     combined.attrs["oos_aggregation"] = nav.attrs["oos_aggregation"] = method
     return combined, nav
@@ -65,12 +68,22 @@ def compute_composite_metrics(
     if oos_returns.empty:
         return {"sharpe": float("nan"), "cagr": 0.0, "max_dd": 0.0, "volatility": 0.0}
 
-    n_days = len(oos_returns)
-    years = n_days / trading_days
+    base = oos_returns.attrs.get("base")
+    years = 0.0
+    if (
+        isinstance(oos_returns.index, pd.DatetimeIndex)
+        and base is not None
+        and oos_returns.index.normalize().nunique() >= 20
+    ):
+        years = (oos_returns.index[-1] - base).total_seconds() / (365.25 * 86400)
 
     # Annualised return
-    total_return = (1.0 + oos_returns).prod() - 1.0
-    cagr = (1.0 + total_return) ** (1.0 / max(years, 1e-9)) - 1.0
+    total_return = float(np.prod(1.0 + oos_returns.to_numpy(dtype=float))) - 1.0
+    cagr = (
+        float(np.expm1(np.log1p(total_return) / years))
+        if years > 0 and total_return > -1
+        else float("nan")
+    )
 
     # Annualised volatility
     vol = oos_returns.std() * np.sqrt(trading_days)

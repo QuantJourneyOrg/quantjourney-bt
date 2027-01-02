@@ -58,7 +58,16 @@ Intraday quotes retain their observation times. A daily return cannot fill intra
 If the provider supplies only raw closing prices, check `returns.attrs["benchmark_name"]` for the price return label.
 The configured name describes the requested series. The returned label describes the fallback.
 
+## Local benchmark labels in 0.22.0
+
+A local chart reads the benchmark from `adj_close`.
+A split adjustment alone does not include dividends. The chart identifies this series as a price return.
+With raw execution prices, the label identifies the local column. Check its adjustments separately.
+An explicit benchmark name takes precedence.
+
 ## Changelog
+
+- 2027-01-02 — Identify local benchmark adjustments in plot labels — ADR-431.
 
 - 2027-01-02 — Document the calculation and its limits — ADR-431.
 

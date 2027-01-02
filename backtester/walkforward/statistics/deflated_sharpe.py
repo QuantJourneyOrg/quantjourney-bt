@@ -67,7 +67,7 @@ def _expected_max_sr(
         return 0.0
     z1 = norm.ppf(1.0 - 1.0 / n_trials)
     z2 = norm.ppf(1.0 - 1.0 / (n_trials * math.e))
-    return sr_std * ((1.0 - _GAMMA) * z1 + _GAMMA * z2)
+    return float(max(0.0, sr_std * ((1.0 - _GAMMA) * z1 + _GAMMA * z2)))
 
 
 def probabilistic_sharpe(
@@ -157,6 +157,10 @@ def deflated_sharpe(
     arr = np.asarray(list(trial_sharpes), dtype=np.float64)
     arr = arr[np.isfinite(arr)]
 
+    if n_trials is not None and (
+        isinstance(n_trials, bool) or int(n_trials) != n_trials or n_trials < arr.size
+    ):
+        raise ValueError("n_trials must cover every finite trial")
     if observed_sr is None:
         if arr.size == 0:
             return 0.0  # nothing to evaluate

@@ -112,6 +112,8 @@ class FoldRunner:
         return self._build_result(portfolio_data, opt_meta)
 
     def _build_result(self, portfolio_data: Any, opt_meta: dict[str, Any]) -> FoldResult:
+        if getattr(portfolio_data, "stale_mark_exposure", {}).get("blocked"):
+            return self._failed_result("Unverified valuation cannot enter fold rankings")
         best_params = opt_meta.get("best_params")
         optimizer_n_evals = opt_meta.get("optimizer_n_evals")
         optimizer_best_objective = opt_meta.get("optimizer_best_objective")
@@ -145,9 +147,7 @@ class FoldRunner:
         # Flat windows have valid returns. Excluding them would remove cash days.
         fold_failed = (
             oos_returns.empty
-            or not np.isfinite(
-                [is_cagr, oos_cagr, is_metrics["volatility"], oos_metrics["volatility"]]
-            ).all()
+            or not np.isfinite([is_metrics["volatility"], oos_metrics["volatility"]]).all()
         )
         defined = np.isfinite(is_sr) and np.isfinite(oos_sr)
         or_val = overfit_ratio(is_sr, oos_sr) if defined and not fold_failed else float("nan")
@@ -271,6 +271,8 @@ class FoldRunner:
         window_returns = returns.loc[(returns.index >= start) & (returns.index <= end)]
         if not np.isfinite(window_returns.to_numpy(dtype=float, na_value=np.nan)).all():
             return pd.Series(dtype=float)
+        if not window_returns.empty:
+            window_returns.attrs["base"] = nav.index[nav.index.get_loc(window_returns.index[0]) - 1]
         return window_returns
 
     def _compute_metrics_for_window(
@@ -315,10 +317,19 @@ class FoldRunner:
             1,
         )
         years = n_days / periods_per_year
+        sessions = pdata.net_asset_value.index
+        first = sessions.get_loc(returns.index[0])
+        base = sessions[first - 1]
+        returns.attrs["base"] = base
+        calendar_years = (returns.index[-1] - base).total_seconds() / (86400 * 365.25)
 
         # CAGR
         total_return = (1.0 + returns).prod() - 1.0
-        cagr = (1.0 + total_return) ** (1.0 / max(years, 1e-9)) - 1.0
+        cagr = (
+            (1.0 + total_return) ** (1.0 / calendar_years) - 1.0
+            if pd.DatetimeIndex(returns.index).normalize().nunique() >= 20 and calendar_years > 0
+            else float("nan")
+        )
 
         # Volatility
         vol = returns.std() * np.sqrt(periods_per_year)
@@ -332,7 +343,7 @@ class FoldRunner:
 
         # Max drawdown
         nav = (1.0 + returns).cumprod()
-        running_max = nav.cummax()
+        running_max = nav.cummax().clip(lower=1.0)
         dd = (nav - running_max) / running_max
         max_dd = float(dd.min())
 
@@ -445,11 +456,14 @@ class FoldRunner:
             "turnover_ann": float(turnover_ann),
         }
 
-    def _optimizer_rate(self) -> dict[str, float]:
-        # Preserve the existing four-argument custom optimizer contract.
-        if "risk_free_rate" in inspect.signature(self._optimizer.optimize).parameters:
-            return {"risk_free_rate": self._risk_free_rate}
-        return {}
+    def _optimizer_rate(self) -> dict[str, Any]:
+        params = inspect.signature(self._optimizer.optimize).parameters
+        kwargs: dict[str, Any] = {}
+        if "risk_free_rate" in params:
+            kwargs["risk_free_rate"] = self._risk_free_rate
+        if "expected_sessions" in params:
+            kwargs["expected_sessions"] = self._portfolio_data.net_asset_value.index
+        return kwargs
 
     def _run_fold_refit(self) -> tuple[Any, dict[str, Any]]:
         opt_meta: dict[str, Any] = {}
@@ -563,28 +577,14 @@ class FoldRunner:
         """λ of the IS-selected trial (top_k[0]) among candidate OOS scores."""
         if not oos_scores:
             return None
-        selected = oos_scores[0]
-        finite_scores = [float(s) for s in oos_scores if np.isfinite(s)]
-        if not np.isfinite(selected) or len(finite_scores) < 2:
-            # Failed candidate backtests are not real OOS ranks. Including
-            # them as -inf would make any surviving selected trial look
-            # artificially strong.
-            if not finite_scores:
-                message = (
-                    f"[WalkForward] Fold {self._fold.fold_id}: ALL "
-                    f"{len(oos_scores)} rank-stability candidate backtests failed — "
-                    "selection rank meaningless; logit set to NaN"
-                )
-            else:
-                message = (
-                    f"[WalkForward] Fold {self._fold.fold_id}: only "
-                    f"{len(finite_scores)}/{len(oos_scores)} rank-stability candidate "
-                    "backtests produced finite OOS scores — selection rank "
-                    "not computable; logit set to NaN"
-                )
-            logger.warning(message)
-            return float("nan")
-        return selected_trial_rank_logit(float(selected), finite_scores)
+        # A failed trial ranks below every finite candidate. All failures tie.
+        ranks = (
+            pd.Series(oos_scores, dtype=float)
+            .replace([np.inf, -np.inf], np.nan)
+            .rank(na_option="bottom", ascending=False)
+        )
+        scores = (-ranks).tolist()
+        return selected_trial_rank_logit(scores[0], scores)
 
     def _oos_score_for_params(self, pdata: Any) -> float:
         """OOS Sharpe of a candidate backtest (higher = better rank)."""
@@ -661,9 +661,13 @@ class FoldRunner:
         train_end = self._fold.effective_is_end.strftime("%Y-%m-%d")
         oos_start = self._fold.oos_start.strftime("%Y-%m-%d")
         oos_end = self._fold.oos_end.strftime("%Y-%m-%d")
+        from backtester.walkforward.optimization.grid import _window_inputs
+
+        bounded = _window_inputs(self._base_config, train_start, oos_end)
+        selected = _window_inputs(best_params, train_start, oos_end)
         config = {
-            **self._base_config,
-            **best_params,
+            **bounded,
+            **selected,
             "backtest_period": {"start": train_start, "end": oos_end},
         }
         try:
@@ -673,14 +677,16 @@ class FoldRunner:
                 train_end=train_end,
                 oos_start=oos_start,
                 oos_end=oos_end,
-                params=best_params,
-                base_config=self._base_config,
+                params=selected,
+                base_config=bounded,
             )
         except TypeError:
             return self._backtester_factory(**config)
 
     def _validate_fold_portfolio_bounds(self, portfolio_data: Any) -> None:
         """Fail closed when a custom factory ignores the requested fold dates."""
+        if getattr(portfolio_data, "stale_mark_exposure", {}).get("blocked"):
+            raise ValueError("Unverified valuation cannot enter fold rankings")
         nav = getattr(portfolio_data, "net_asset_value", None)
         if nav is None or not hasattr(nav, "index") or len(nav.index) == 0:
             raise ValueError(
@@ -714,6 +720,15 @@ class FoldRunner:
                 "Propagate the factory train_start/oos_end strings into "
                 "backtest_period."
             )
+
+        from .optimization.grid import _validate_sessions
+
+        _validate_sessions(
+            nav,
+            str(requested_start),
+            str(requested_end),
+            self._portfolio_data.net_asset_value.index,
+        )
 
     def _run_backtester(self, bt: Any) -> None:
         runner = getattr(bt, "run_strategy", None) or getattr(bt, "run", None)

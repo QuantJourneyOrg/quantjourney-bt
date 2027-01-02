@@ -13,7 +13,7 @@ from typing import Any
 import pandas as pd
 
 from backtester import Backtester
-from backtester.observations import ObservationData, _data_day, _received
+from backtester.observations import ObservationData, _data_day, _received, _validate_decision_date
 from backtester.research.cross_sectional import membership_mask
 
 _FLOWS = ("revenue", "operating_income", "net_income", "operating_cash_flow", "free_cash_flow")
@@ -190,6 +190,7 @@ class FundamentalData:
         self.synthetic = synthetic
         self.digest = digest
         self._market_cap = market_cap
+        self.observation_date: list[dict[str, Any]] = []
         self.fields: set[str] = set()
 
     @classmethod
@@ -382,7 +383,10 @@ class FundamentalBacktester(Backtester):
         frame = pd.concat(features, axis=1).swaplevel(axis=1).sort_index(axis=1)
         self.data.update_fundamental_data(frame, conflict_policy="raise")
 
-    def fundamentals_at(self, dates: pd.DatetimeIndex) -> dict[str, pd.DataFrame]:
+    def fundamentals_at(
+        self, dates: pd.DatetimeIndex, *, decision_date: Any = None
+    ) -> dict[str, pd.DataFrame]:
+        _validate_decision_date(dates, decision_date)
         return {key: values.loc[dates].copy() for key, values in self._panel.items()}
 
     def _compute_strategy_performance(self) -> None:
@@ -415,6 +419,7 @@ class FundamentalBacktester(Backtester):
             "max_data_age_days": self._age,
             "selection": "observed_at < session midnight UTC",
             "versions": versions,
+            "observation_date": data.observation_date,
         }
         if hasattr(self, "selection"):
             if self._membership is not None:

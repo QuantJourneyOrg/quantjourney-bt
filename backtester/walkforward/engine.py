@@ -371,7 +371,16 @@ class WalkForwardEngine:
             )
 
         # Composite metrics from concatenated returns
-        if oos_returns.empty:
+        diagnostic_only = (
+            aggregation == "synthetic_overlap_mean"
+            or bool(failed_folds)
+            or (self.mode == "per_fold_refit" and len(ok_folds) > 1)
+        )
+        if diagnostic_only:
+            all_warnings.append(
+                "Independent folds are diagnostic only. No verified continuous ledger."
+            )
+        if oos_returns.empty or diagnostic_only:
             nan = float("nan")
             composite = {"sharpe": nan, "cagr": nan, "max_dd": nan, "volatility": nan}
         else:
@@ -384,7 +393,7 @@ class WalkForwardEngine:
         # Bootstrap CI for the composite Sharpe (stationary block
         # bootstrap, seeded from config.seed for reproducibility).
         sharpe_ci = None
-        if not oos_returns.empty:
+        if not oos_returns.empty and not diagnostic_only:
             sharpe_ci = bootstrap_sharpe_ci(
                 oos_returns,
                 seed=self._config.seed,
@@ -431,7 +440,9 @@ class WalkForwardEngine:
         dsr_method = None
         dsr_raw_completed_trials = None
         dsr_effective_trials = None
-        if self.mode == "slice_diagnostics":
+        if diagnostic_only:
+            dsr_reason = "No continuous out-of-sample account"
+        elif self.mode == "slice_diagnostics":
             dsr_reason = "in-sample; DSR not meaningful without independent trials"
         elif self._config.compute_deflated_sharpe and len(oos_returns) >= 3:
             ret_std = float(oos_returns.std(ddof=1))

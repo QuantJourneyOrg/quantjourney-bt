@@ -48,7 +48,7 @@ class IntradayRSI15m(Backtester):
     """Minimal 15-minute RSI mean-reversion strategy."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        rsi = self.instruments_data.get_feature("RSI_14_close")
+        rsi = self.instruments_data.get_feature("RSI_14_adj_close")
         signals = pd.DataFrame(0.0, index=rsi.index, columns=rsi.columns)
         in_position = pd.Series(False, index=rsi.columns)
 
@@ -76,6 +76,7 @@ async def main() -> None:
         strategy_name="ExampleWeights07_IntradayRSI15m",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2026-06-19", "end": "2026-07-11"},
         granularity="15m",

@@ -39,6 +39,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from backtester.execution.commission import CommissionScheme, ZeroCommission
+from backtester.execution.contract_spec import ContractSpec
 from backtester.execution.order_types import (
     BarData,
     Fill,
@@ -48,7 +49,7 @@ from backtester.execution.order_types import (
     OrderType,
     TimeInForce,
 )
-from backtester.execution.slippage import NoSlippage, SlippageModel
+from backtester.execution.slippage import MarketImpactSlippage, NoSlippage, SlippageModel
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +128,7 @@ class FillEngine:
         self.expected_open_volume_fraction = open_fraction
         self.notional_fn = notional_fn
         self.pre_submit_check = pre_submit_check
+        self.contract_spec: Callable[[str], ContractSpec] | None = None
         self.price_validator = price_validator
         self.pre_fill_check = pre_fill_check
 
@@ -135,8 +137,10 @@ class FillEngine:
         # OCO pair tracking: oco_pair_id → [order_id, order_id]
         self._oco_pairs: dict[str, list[str]] = {}
         # All orders ever submitted (for audit trail)
+        self._submitted_ids: set[str] = set()
         self._submission_sequence: dict[int, int] = {}
         self._order_history: list[Order] = []
+        self.missing_execution_prices: list[dict[str, object]] = []
         # All fills emitted by this engine (for strategy-side metadata)
         self._fill_history: list[Fill] = []
         self._last_fill_by_instrument: dict[str, Fill] = {}
@@ -166,8 +170,10 @@ class FillEngine:
         """
         self._orders = defaultdict(list)
         self._oco_pairs = {}
+        self._submitted_ids.clear()
         self._submission_sequence = {}
         self._order_history = []
+        self.missing_execution_prices.clear()
         self._fill_history = []
         self._last_fill_by_instrument = {}
         self._last_fill_by_order = {}
@@ -186,6 +192,7 @@ class FillEngine:
                 return self.reject(order, str(rejection_reason))
         if order.order_type == OrderType.BRACKET:
             return self._submit_bracket(order)
+        self._submitted_ids.add(order.order_id)
 
         self._submission_sequence[id(order)] = len(self._order_history)
         self._orders[order.instrument].append(order)
@@ -202,6 +209,7 @@ class FillEngine:
         """Record a pre-trade rejection without adding a pending order."""
         order.status = OrderStatus.REJECTED
         order.rejection_reason = str(reason)
+        self._submitted_ids.add(order.order_id)
         self._order_history.append(order)
         return order.order_id
 
@@ -267,6 +275,7 @@ class FillEngine:
 
         # Submit entry immediately; TP + SL are parked until entry fills
         for offset, leg in enumerate((entry, tp, sl)):
+            self._submitted_ids.add(leg.order_id)
             self._submission_sequence[id(leg)] = len(self._order_history) + offset
         self._orders[order.instrument].append(entry)
         self._order_history.extend([entry, tp, sl])
@@ -303,6 +312,11 @@ class FillEngine:
 
     # ── Process Bar ────────────────────────────────────────────────────
 
+    def earlier_pending(self, order: Order) -> list[Order]:
+        """Only senior claims can consume collateral before the current execution."""
+        rank = self._submission_sequence[id(order)]
+        return [o for o in self.pending_orders if self._submission_sequence[id(o)] < rank]
+
     def _phase(self, order: Order, bar: BarData) -> str:
         if order.order_type == OrderType.MARKET:
             return self.fill_at
@@ -327,7 +341,16 @@ class FillEngine:
             if order.instrument in bars:
                 phases[self._phase(order, bars[order.instrument])].append(order)
         consumed: dict[str, float] = defaultdict(float)
+        initially_active = {id(o) for o in active}
         for phase, group in phases.items():
+            if phase == "range":
+                for entry in phases["open"]:
+                    if getattr(entry, "_bracket_children_activated", False):
+                        group.extend(
+                            child
+                            for child in getattr(entry, "_bracket_children", ())
+                            if child.is_active and id(child) not in initially_active
+                        )
             # Stable ties preserve submission order even for A, B, A.
             for order in sorted(group, key=lambda o: _ORDER_PRIORITY.get(o.order_type, 99)):
 
@@ -344,9 +367,9 @@ class FillEngine:
 
     def process_bar(self, instrument: str, bar: BarData) -> list[Fill]:
         """Match a standalone bar and record it exactly once."""
-        fills = self._match(instrument, bar)
-        self._observe_bar(instrument, bar)
-        return fills
+        active = list(self._orders.get(instrument, []))
+        phases = self.session_phases({instrument: bar}, [instrument], active)
+        return [fill for _, execute in phases for fill in execute()]
 
     def _match(
         self,
@@ -391,6 +414,7 @@ class FillEngine:
                 bar,
                 max_quantity=remaining_bar_capacity,
                 slippage_bar=slippage_bar,
+                consumed=consumed,
             )
             if fill:
                 fills.append(fill)
@@ -398,23 +422,20 @@ class FillEngine:
                 if remaining_bar_capacity is not None:
                     remaining_bar_capacity = max(0.0, remaining_bar_capacity - fill.quantity)
 
-                # Activate bracket children on the FIRST entry fill (partial
-                # or full) so the position is never left unprotected. Children
-                # are sized to the actual filled quantity (the engine does not
-                # clamp sells to held quantity) and resized on later partials.
-                if hasattr(order, "_bracket_children"):
-                    for child in order._bracket_children:  # type: ignore[attr-defined]
+                children = getattr(order, "_bracket_children", ())
+                if children:
+                    self._prepare_bracket_children(order, fill)
+                    protected = max(0.0, order.filled_qty - sum(c.filled_qty for c in children))
+                    for child in children:
                         if child.is_active:
-                            child.quantity = order.filled_qty
-                    if not order._bracket_children_activated:  # type: ignore[attr-defined]
-                        order._bracket_children_activated = True  # type: ignore[attr-defined]
-                        self._prepare_bracket_children(order, fill)
-                        for child in order._bracket_children:  # type: ignore[attr-defined]
-                            self._orders[instrument].append(child)
+                            child.quantity = child.filled_qty + protected
+                    if not getattr(order, "_bracket_children_activated", False):
+                        vars(order)["_bracket_children_activated"] = True
+                        self._orders[instrument].extend(children)
 
                 parent_id = getattr(order, "_bracket_parent_order_id", None)
                 if order.oco_pair_id:
-                    if parent_id and order.is_active:
+                    if order.is_active:
                         for sibling in orders:
                             if (
                                 sibling.oco_pair_id == order.oco_pair_id
@@ -424,7 +445,7 @@ class FillEngine:
                                 sibling.quantity = sibling.filled_qty + order.remaining_qty
                     else:
                         self._cancel_oco_pair(order.oco_pair_id, except_id=order.order_id)
-                if parent_id is not None:
+                if parent_id is not None and not order.is_active:
                     self.cancel(parent_id)
 
                 if order.is_active:
@@ -444,9 +465,18 @@ class FillEngine:
         bar: BarData,
         max_quantity: float | None = None,
         slippage_bar: BarData | None = None,
+        consumed: float = 0.0,
     ) -> Fill | None:
         """Attempt to fill a single order against a bar."""
         if not self._bar_supports_order(order, bar):
+            self.missing_execution_prices.append(
+                dict(
+                    date=str(bar.timestamp),
+                    instrument=order.instrument,
+                    order_id=order.order_id,
+                    reason="Missing execution price",
+                )
+            )
             return None
         trailing = order.order_type in (OrderType.STOP_TRAIL, OrderType.STOP_TRAIL_LIMIT)
         if trailing and order._trail_anchor is None:
@@ -459,6 +489,8 @@ class FillEngine:
             return None
 
         fill_qty = self._fill_quantity(order, max_quantity)
+        if self.contract_spec is not None:
+            fill_qty = self.contract_spec(order.instrument).round_quantity(fill_qty)
         if fill_qty <= 0:
             return None
 
@@ -469,6 +501,22 @@ class FillEngine:
             side=order.side,
             bar=bar if slippage_bar is None else slippage_bar,
         )
+        if consumed and (
+            isinstance(self.slippage, MarketImpactSlippage)
+            or getattr(self.slippage, "aggregate_impact", False)
+        ):
+            # Charge the difference in total market impact at the two cumulative sizes.
+            reference = bar if slippage_bar is None else slippage_bar
+
+            def impact(size: float) -> float:
+                return size * (
+                    self.slippage.compute(theoretical_price, size, order.side, reference)
+                    - theoretical_price
+                )
+
+            slipped_price = (
+                theoretical_price + (impact(consumed + fill_qty) - impact(consumed)) / fill_qty
+            )
         if not self._valid_price(order.instrument, slipped_price):
             return None
         fill_price = self._apply_limit_price_constraint(order, slipped_price, theoretical_price)
@@ -489,9 +537,19 @@ class FillEngine:
                 float(commission_cost),
             )
             if rejection_reason:
-                order.status = OrderStatus.REJECTED
                 order.rejection_reason = str(rejection_reason)
+                if (
+                    order.order_type == OrderType.LIMIT
+                    and self._normalize_tif(order) == TimeInForce.GTC
+                ):
+                    return None
+                if order.tag.startswith("bracket_sl") or (
+                    order.oco_pair_id and order.stop_price is not None
+                ):
+                    order.rejection_reason = "Lost protection: " + order.rejection_reason
+                order.status = OrderStatus.REJECTED
                 return None
+        order.rejection_reason = None
         remaining = max(order.remaining_qty - fill_qty, 0.0)
         fill = Fill(
             order_id=order.order_id,
@@ -821,13 +879,23 @@ class FillEngine:
                     pct = float(bracket.stop_loss_pct)
                     child.stop_price = entry_price * (1.0 - pct if is_long else 1.0 + pct)
 
-                if child.order_type == OrderType.STOP_LIMIT and child.limit_price is None:
+                if child.order_type == OrderType.STOP_LIMIT and bracket.stop_limit_price is None:
                     stop = child.stop_price
                     if stop is not None and bracket.stop_limit_offset is not None:
                         offset = float(bracket.stop_limit_offset)
                         child.limit_price = (
                             stop - offset if child.side == OrderSide.SELL else stop + offset
                         )
+
+            if self.contract_spec is not None:
+                spec = self.contract_spec(child.instrument)
+                for field in ("limit_price", "stop_price"):
+                    value = getattr(child, field)
+                    if value is not None:
+                        rounded = spec.round_price(value)
+                        if not self._valid_price(child.instrument, rounded):
+                            raise ValueError("Invalid bracket price after tick rounding")
+                        setattr(child, field, rounded)
 
     def _fill_quantity(self, order: Order, max_quantity: float | None) -> float:
         remaining = max(float(order.remaining_qty), 0.0)
@@ -878,9 +946,18 @@ class FillEngine:
         else:
             for order in self.pending_orders:
                 if order.instrument == instrument:
-                    if order.tag != "maintenance" or order.filled_qty:
+                    if order.tag != "maintenance":
                         raise ValueError("Unexpected pending order during liquidation")
-                    order.quantity = float(Decimal(str(order.quantity)) * ratio)
+                    remaining = (
+                        Decimal(str(order.quantity)) - Decimal(str(order.filled_qty))
+                    ) * ratio
+                    if self.contract_spec is not None:
+                        spec = self.contract_spec(instrument)
+                        remaining = Decimal(str(spec.round_quantity(float(remaining))))
+                    if remaining <= 0:
+                        self.cancel(order.order_id)
+                        continue
+                    order.quantity = float(Decimal(str(order.filled_qty)) + remaining)
 
     def _lagged_capacity(self, instrument: str, bar: BarData) -> float | None:
         if self.max_volume_participation is None:
@@ -952,10 +1029,7 @@ class FillEngine:
         if not order.is_active:
             return False
 
-        # Bars with a (partial) fill do not count against expires_after_bars —
-        # an actively-filling order must not be silently expired.
-        if not filled_this_bar:
-            order._bars_live += 1
+        order._bars_live += 1
         tif = self._normalize_tif(order)
         should_expire = False
         if tif == TimeInForce.DAY:
@@ -994,6 +1068,16 @@ class FillEngine:
         self._last_fill_by_order[fill.order_id] = fill
 
     def _validate_order(self, order: Order) -> None:
+        if order.order_id in self._submitted_ids:
+            raise ValueError("Duplicate order_id")
+        for value in (order.limit_price, order.stop_price):
+            if value is not None and not self._valid_price(order.instrument, value):
+                raise ValueError("Invalid stop or limit price")
+        for value in (order.trail_amount, order.trail_percent):
+            if value is not None and (not math.isfinite(value) or value <= 0):
+                raise ValueError("Invalid trailing offset")
+        if order.trail_percent is not None and order.trail_percent >= 1:
+            raise ValueError("Invalid trailing percentage")
         if not math.isfinite(float(order.quantity)) or order.quantity <= 0:
             raise ValueError("Order quantity must be finite and positive")
         if order.order_type == OrderType.LIMIT and order.limit_price is None:

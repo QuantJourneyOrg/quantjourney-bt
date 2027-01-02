@@ -52,8 +52,8 @@ class DailySMATrend(Backtester):
     supports_csv_config = True
 
     def _compute_signals(self) -> pd.DataFrame:
-        sma_fast = self.instruments_data.get_feature("SMA_50_close")
-        sma_slow = self.instruments_data.get_feature("SMA_200_close")
+        sma_fast = self.instruments_data.get_feature("SMA_50_adj_close")
+        sma_slow = self.instruments_data.get_feature("SMA_200_adj_close")
         valid = sma_fast.notna() & sma_slow.notna()
         return (sma_fast > sma_slow).astype(float).where(valid, 0.0)
 
@@ -77,6 +77,7 @@ async def main(
         strategy_name="ExampleWeights01_DailySMATrend",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=(
             ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN"]
             if sample_mode

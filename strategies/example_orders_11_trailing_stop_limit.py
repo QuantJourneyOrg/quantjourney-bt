@@ -47,8 +47,8 @@ class TrailingStopLimitTrend(Backtester):
         self._has_trail_limit = {}
 
     def _compute_orders(self, date, bars, current_positions, nav) -> None:
-        sma_fast = self.instruments_data.get_feature("SMA_20_close")
-        sma_slow = self.instruments_data.get_feature("SMA_50_close")
+        sma_fast = self.instruments_data.get_feature("SMA_20_adj_close")
+        sma_slow = self.instruments_data.get_feature("SMA_50_adj_close")
         if date not in sma_fast.index:
             return
 
@@ -95,6 +95,7 @@ async def main() -> None:
         **_credentials(),
         strategy_name="ExampleOrders11_TrailingStopLimit",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2001-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

@@ -1,6 +1,6 @@
 Tags: backtester, contract-specifications
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -40,7 +40,31 @@ An initial margin requirement does not specify maintenance margin, interest, con
 
 [Implementation](../backtester/execution/contract_spec.py) · [Related checks](../tests/test_contract_spec_hardening.py)
 
+## Order validation in 0.22.0
+
+The lookup rejects an unknown symbol. See `COMMON_SPECS` for registered instruments.
+For another instrument, supply a matching `ContractSpec` in `contract_specs`.
+Use a unique order ID for each submission. The simulator checks the universe, minimum quantity, step and price tick.
+The volume limit rounds a partial fill down to the quantity step. A percentage exit uses the closest valid price tick.
+An order needs finite valid prices and positive trailing offsets. A trailing percentage must be less than one.
+
+## Futures settlement in 0.22.0
+
+The ledger keeps futures exposure separate from the cash balance.
+Opening a futures position deducts the commission. It does not deduct the contract notional.
+A later fill settles the profit or loss on the previous quantity at the fill price.
+The daily close settles the difference since the last fill or settlement.
+A valuation request alone does not move cash.
+
+Check `cash`, `margin_used` and `exposure_values`. A settled futures contract has zero closing book value.
+The margin requirement still reduces buying power.
+A fast weight replay uses the calculated account value. It does not reconstruct individual futures fills.
+
 ## Changelog
+
+- 2027-01-02 — Document futures settlement in the local candidate — ADR-431.
+
+- 2027-01-02 — Document order validation in the local candidate — ADR-431.
 
 - 2026-12-30 — Document contract specifications in source version 0.20.0 — f80bf97.
 

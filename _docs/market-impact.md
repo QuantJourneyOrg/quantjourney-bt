@@ -59,7 +59,15 @@ An opening participation limit uses prior average volume times participation tim
 The last factor defaults to one.
 A cost multiplier applies to spread, impact and commission.
 
+## Cumulative volume in 0.22.0
+
+The execution engine tracks total filled quantity for each instrument on each bar.
+A later fill pays the change in total modeled impact for its additional quantity at its own reference price.
+Splitting an order at one price cannot reduce the total square-root impact.
+
 ## Changelog
+
+- 2027-01-02 — Document cumulative volume in the local candidate — ADR-431.
 
 - 2027-01-02 — Document the calculation and its limits — ADR-431.
 

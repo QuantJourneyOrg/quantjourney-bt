@@ -13,6 +13,7 @@ Licensed under the Apache License 2.0.
 
 import warnings
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -106,6 +107,10 @@ class PortfolioData:
     drawdown: pd.Series | None = None
     _version: int = field(default=0, repr=False)
     _skip_initial_metrics: bool = field(default=False, repr=False)
+    receivables: pd.Series | None = None
+    funding_profile: dict[str, object] = field(default_factory=dict)
+    stale_mark_exposure: dict[str, Any] = field(default_factory=dict)
+    missing_execution_prices: tuple[dict[str, object], ...] = ()
     risk_free_rate: float | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
@@ -141,15 +146,14 @@ class PortfolioData:
             validate_weights_frame(self.weights, self.instrument_names)
 
     @error_logger("Error converting timezone")
-    def _convert_timezone(self, timezone: str = "UTC"):
+    def _convert_timezone(self, timezone: str = "UTC") -> None:
         """
         Convert all datetime indices to the specified timezone.
         """
 
-        def ensure_datetime_and_convert(index):
-            if not isinstance(index, pd.DatetimeIndex):
-                index = pd.to_datetime(index)
-            return index.tz_convert(timezone) if index.tz else index.tz_localize(timezone)
+        def ensure_datetime_and_convert(index: pd.Index) -> pd.DatetimeIndex:
+            dates = pd.DatetimeIndex(index)
+            return dates.tz_convert(timezone) if dates.tz else dates.tz_localize(timezone)
 
         # Convert the timezone for each attribute safely
         if self.net_asset_value is not None:
@@ -166,6 +170,8 @@ class PortfolioData:
             self.exposure_weights.index = ensure_datetime_and_convert(self.exposure_weights.index)
         if self.cash is not None:
             self.cash.index = ensure_datetime_and_convert(self.cash.index)
+        if self.receivables is not None:
+            self.receivables.index = ensure_datetime_and_convert(self.receivables.index)
         if self.margin_by_instrument is not None:
             self.margin_by_instrument.index = ensure_datetime_and_convert(
                 self.margin_by_instrument.index
@@ -191,10 +197,10 @@ class PortfolioData:
         if self.trading_calendar is not None:
             self.trading_calendar.index = ensure_datetime_and_convert(self.trading_calendar.index)
 
-    def _validate_index_integrity(self):
+    def _validate_index_integrity(self) -> None:
         """Ensure time indices are tz-aware, monotonic, and unique."""
 
-        def normalize(obj, name: str):
+        def normalize(obj: Any, name: str) -> Any:
             if obj is None:
                 return None
             if not isinstance(obj.index, pd.DatetimeIndex):
@@ -224,6 +230,8 @@ class PortfolioData:
             self.exposure_weights = normalize(self.exposure_weights, "exposure_weights")
         if self.cash is not None:
             self.cash = normalize(self.cash, "cash")
+        if self.receivables is not None:
+            self.receivables = normalize(self.receivables, "receivables")
         if self.margin_by_instrument is not None:
             self.margin_by_instrument = normalize(self.margin_by_instrument, "margin_by_instrument")
         if self.margin_used is not None:
@@ -363,7 +371,7 @@ class PortfolioData:
         rtol: float = 1e-10,
         atol: float = 1e-8,
     ) -> None:
-        """Validate NAV = cash + sum(position_values) over aligned dates."""
+        """Validate NAV = cash + receivables + sum(position_values) over aligned dates."""
         pv = position_values if position_values is not None else self.position_values
         cash_series = cash if cash is not None else self.cash
         if pv is None:
@@ -374,6 +382,8 @@ class PortfolioData:
         lhs, rhs_cash = self.net_asset_value.align(cash_series, join="inner")
         rhs_positions = pv.sum(axis=1).reindex(lhs.index)
         rhs = rhs_cash.reindex(lhs.index) + rhs_positions
+        if self.receivables is not None:
+            rhs = rhs + self.receivables.reindex(lhs.index)
         if len(lhs) == 0:
             raise ValueError("No overlapping dates for accounting identity validation")
         if rhs.isna().any() or lhs.isna().any():
@@ -522,7 +532,11 @@ class PortfolioData:
             exposure_values=self.exposure_values,
             exposure_weights=self.exposure_weights,
             cash_buffer=self.cash_buffer,
+            funding_profile=self.funding_profile.copy(),
+            stale_mark_exposure=self.stale_mark_exposure.copy(),
+            missing_execution_prices=self.missing_execution_prices,
             cash=self.cash,
+            receivables=self.receivables,
             margin_by_instrument=self.margin_by_instrument,
             margin_used=self.margin_used,
             buying_power=self.buying_power,
@@ -556,7 +570,11 @@ class PortfolioData:
             exposure_values=self.exposure_values,
             exposure_weights=self.exposure_weights,
             cash_buffer=self.cash_buffer,
+            funding_profile=self.funding_profile.copy(),
+            stale_mark_exposure=self.stale_mark_exposure.copy(),
+            missing_execution_prices=self.missing_execution_prices,
             cash=self.cash,
+            receivables=self.receivables,
             margin_by_instrument=self.margin_by_instrument,
             margin_used=self.margin_used,
             buying_power=self.buying_power,
@@ -590,7 +608,11 @@ class PortfolioData:
             exposure_values=self.exposure_values,
             exposure_weights=self.exposure_weights,
             cash_buffer=self.cash_buffer,
+            funding_profile=self.funding_profile.copy(),
+            stale_mark_exposure=self.stale_mark_exposure.copy(),
+            missing_execution_prices=self.missing_execution_prices,
             cash=self.cash,
+            receivables=self.receivables,
             margin_by_instrument=self.margin_by_instrument,
             margin_used=self.margin_used,
             buying_power=self.buying_power,
@@ -646,7 +668,7 @@ class PortfolioData:
 
     # For CrossValidation & Walk-Forward -------------------------------------------
 
-    def slice_data(self, date_range) -> "PortfolioData":
+    def slice_data(self, date_range: Any) -> "PortfolioData":
         """
         Slice the data based on the given date range, used for cross-validation
 
@@ -802,6 +824,8 @@ class PortfolioData:
         if not all(index_checks):
             raise ValueError("Inconsistent date ranges after slicing")
 
+        from backtester.portfolio.accounting.ledger import valuation_summary
+
         return PortfolioData(
             instruments=sliced_instruments,
             net_asset_value=sliced_nav,
@@ -820,7 +844,21 @@ class PortfolioData:
             periods_per_year=self.periods_per_year,
             risk_free_rate=self.risk_free_rate,
             cash_buffer=self.cash_buffer,
+            funding_profile=self.funding_profile.copy(),
+            stale_mark_exposure=valuation_summary(
+                self.stale_mark_exposure.get("marks", []),
+                self.stale_mark_exposure.get("max_stale_exposure", 0.0),
+                sliced_nav,
+            ),
+            missing_execution_prices=tuple(
+                row
+                for row in self.missing_execution_prices
+                if pd.to_datetime(str(row["date"]), utc=True) in sliced_nav_index
+            ),
             cash=sliced_cash,
+            receivables=self.receivables.reindex(sliced_nav_index)
+            if self.receivables is not None
+            else None,
             margin_by_instrument=sliced_margin_by_instrument,
             margin_used=sliced_margin_used,
             buying_power=sliced_buying_power,

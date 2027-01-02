@@ -146,6 +146,7 @@ async def main() -> None:
         strategy_name="ExampleOrders19_FXMomentumLots",
         strategy_type="Long / Short FX",
         initial_capital=1_000_000,
+        cash_buffer=0.05,
         instruments=["EURUSD=X", "GBPUSD=X", "AUDUSD=X", "NZDUSD=X"],
         backtest_period={"start": "2010-01-04", "end": "2026-01-01"},
         benchmark_symbol="DX-Y.NYB",

@@ -62,6 +62,10 @@ class FixedBpsWeightCostModel:
     total_bps: float = 1.0
     min_trade_value: float = 0.0
 
+    def __post_init__(self) -> None:
+        if any(not np.isfinite(x) or x < 0 for x in (self.total_bps, self.min_trade_value)):
+            raise ValueError("Weight costs must be finite and nonnegative")
+
     def compute(
         self,
         *,
@@ -165,6 +169,13 @@ def solve_recursive_weight_costs(
     if aligned_returns.isna().any() or not np.isfinite(aligned_returns.to_numpy()).all():
         raise ValueError("gross_returns must be finite on the complete weight index")
     flags = rebalance_flags.reindex(index).fillna(False).astype(bool)
+    losses = np.flatnonzero(aligned_returns.to_numpy() <= -1.0)
+    if losses.size:
+        # Keep the last marked book. No target can be funded after this loss.
+        index = index[: losses[0] + 1]
+        weights, aligned_prices = weights.loc[index], aligned_prices.loc[index]
+        aligned_returns, flags = aligned_returns.loc[index], flags.loc[index].copy()
+        flags.iloc[-1] = False
     aligned_unit_values = (
         None
         if trade_unit_values is None
@@ -232,6 +243,17 @@ def solve_recursive_weight_costs(
     if not np.allclose(nav.to_numpy(), candidate_nav.to_numpy(), rtol=rtol, atol=atol):
         raise RuntimeError("weight-cost accounting failed its final fixed-point reconciliation")
 
+    depleted = np.flatnonzero(nav.to_numpy() <= 0)
+    if depleted.size:
+        end = int(depleted[0]) + 1
+        nav = nav.iloc[:end]
+        breakdown = WeightCostBreakdown(
+            breakdown.quantity_deltas.iloc[:end],
+            breakdown.trade_values.iloc[:end],
+            breakdown.transaction_costs.iloc[:end],
+            breakdown.total_cost.iloc[:end],
+            breakdown.total_cost_pct.iloc[:end],
+        )
     previous_nav = nav.shift(1, fill_value=float(initial_capital))
     net_returns = nav.divide(previous_nav).subtract(1.0).rename("returns")
     return nav, net_returns, breakdown
@@ -283,10 +305,11 @@ def _recursive_nav_after_costs(
     ):
         nav_before_cost = previous_nav * (1.0 + gross_return)
         nav_after_cost = nav_before_cost - cost
-        if not np.isfinite(nav_after_cost) or nav_after_cost <= 0.0:
-            raise ValueError(
-                "weight-mode NAV became non-positive; check leverage, returns, and costs"
-            )
+        if not np.isfinite(nav_after_cost):
+            raise ValueError("Non-finite weight-mode NAV")
+        if nav_after_cost <= 0.0:
+            nav_values[position:] = nav_after_cost
+            break
         nav_values[position] = nav_after_cost
         previous_nav = nav_after_cost
     return pd.Series(nav_values, index=gross_returns.index, dtype=float, name="nav")

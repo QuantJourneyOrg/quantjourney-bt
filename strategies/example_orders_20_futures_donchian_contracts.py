@@ -156,6 +156,7 @@ async def main() -> None:
         strategy_name="ExampleOrders20_FuturesDonchianContracts",
         strategy_type="Long / Short Futures",
         initial_capital=2_000_000,
+        cash_buffer=0.05,
         instruments=["MES=F", "MNQ=F", "CL=F", "GC=F"],
         backtest_period={"start": "2019-05-06", "end": "2026-01-01"},
         benchmark_symbol="SPY",

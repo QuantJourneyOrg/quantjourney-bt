@@ -1,6 +1,6 @@
 Tags: backtester, portfolio-accounting
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -46,7 +46,34 @@ Check [dividend claims and settlements](corporate-actions.md) separately.
 
 [Implementation](../backtester/portfolio/accounting/ledger.py) · [Related checks](../tests/test_execution_architecture.py)
 
+## Dividend claims in 0.22.0
+
+For an order account, add the signed value of unsettled claims to cash and position values.
+A short dividend liability reduces net asset value. A payment transfers the claim into cash.
+Use `portfolio_data.assert_accounting_identity()` to compare the daily totals.
+
+The pre-trade snapshot uses the same net asset value as the ledger.
+Subtract positive net claims and used margin to calculate buying power.
+A positive claim cannot fund a purchase before the payment date.
+Check [corporate actions](corporate-actions.md) for events on the same day.
+
+## Account depletion in 0.22.0
+
+The account stops when its closing net asset value is zero or negative.
+The run metadata gives the opening cash period in `initial_cash_sessions`.
+The `units` field distinguishes raw units from units on an adjusted price basis.
+A position on an adjusted basis does not establish a broker quantity.
+The ledger keeps the final cash, positions and loss. A later price increase cannot restore this account.
+No new target applies after the loss. Pending orders stop.
+The liquidation record does not imply a sale at a price that was unavailable.
+Inspect `risk_diagnostics.liquidation` in the run metadata.
+See [valuation checks](data-validation.md) for missing prices before insolvency.
+
 ## Changelog
+
+- 2027-01-02 — Document account depletion in the local candidate — ADR-431.
+
+- 2027-01-02 — Document dividend claims in the local candidate — ADR-431.
 
 - 2026-12-30 — Document portfolio accounting in source version 0.20.0 — f80bf97.
 

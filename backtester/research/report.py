@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from backtester.portfolio.accounting.ledger import build_weight_ledger
+from backtester.portfolio.accounting.ledger import build_weight_ledger, valuation_summary
 from backtester.portfolio.calc.risk import sample_sharpe, sharpe_ratio
 from backtester.portfolio.crisis_analysis import compute_crisis_analysis
 from backtester.portfolio.rebalance import RebalanceEngine, RebalancePolicy
@@ -157,7 +157,7 @@ class RunResult:
         self._account = model.portfolio_data
         self._started = model._run_started_at
 
-    def _nav(self) -> pd.Series:
+    def _nav(self, *, before: pd.Timestamp | None = None) -> pd.Series:
         if (
             self._model.portfolio_data is not self._account
             or self._started != self._model._run_started_at
@@ -169,17 +169,86 @@ class RunResult:
             or not isinstance(nav.index, pd.DatetimeIndex)
             or not nav.index.is_monotonic_increasing
             or not nav.index.normalize().is_unique
+        ):
+            raise ValueError("Research requires a positive daily account with unique ordered dates")
+        if before is not None:
+            nav = nav.loc[nav.index < before]
+        terminal = bool(len(nav) and nav.iloc[-1] <= 0)
+        if (
+            (len(nav) < 3 and not terminal)
             or not np.isfinite(nav).all()
-            or (nav <= 0).any()
-            or len(nav) < 3
+            or (nav.iloc[:-1] <= 0).any()
         ):
             raise ValueError("Research requires a positive daily account with unique ordered dates")
         return nav
+
+    def _valuation(self, nav: pd.Series) -> dict[str, Any]:
+        return valuation_summary(
+            getattr(self._account, "stale_mark_exposure", {}).get("marks", []),
+            self._model.max_stale_exposure,
+            nav,
+        )
+
+    def _insolvency(self, nav: pd.Series) -> ResearchReport:
+        diagnostics = dict(
+            status="unverified",
+            liquidation=dict(
+                reason="insolvency", date=nav.index[-1].isoformat(), nav=float(nav.iloc[-1])
+            ),
+        )
+        return ResearchReport(
+            clean(
+                dict(
+                    performance=None,
+                    diagnostics=diagnostics,
+                    metadata=dict(max_stale_exposure=self._model.max_stale_exposure),
+                    stale_mark_exposure=self._valuation(nav),
+                    audit=dict(nav_sha256=_digest(nav)),
+                )
+            )
+        )
+
+    def reveal_holdout(self) -> ResearchReport:
+        """Read the reserved data once on this completed account."""
+        frozen = getattr(self._account, "_holdout", None)
+        if not frozen or frozen["revealed"]:
+            raise ValueError("A fixed research report is required for a single holdout reveal")
+        full = self._nav()
+        if _digest(full) != frozen["digest"]:
+            raise ValueError("The completed account changed after freeze")
+        reserved = full.loc[frozen["base"] :]
+        if reserved.iloc[-1] <= 0:
+            failure = self._insolvency(reserved)
+            frozen["revealed"] = True
+            return failure
+        valuation = self._valuation(reserved)
+        metrics = _stats(
+            reserved.pct_change(fill_method=None).iloc[1:], frozen["rate"], reserved.index[0]
+        )
+        result = ResearchReport(
+            clean(
+                dict(
+                    stale_mark_exposure=valuation,
+                    diagnostics=dict(status="unverified", performance=metrics)
+                    if valuation["blocked"]
+                    else None,
+                    performance=None if valuation["blocked"] else metrics,
+                    start=str(frozen["cut"]),
+                    independence="Not verified",
+                    audit=frozen["audit"],
+                )
+            )
+        )
+        frozen["revealed"] = True
+        return result
 
     async def research(
         self, profile: str = "full", config: dict[str, Any] | None = None
     ) -> ResearchReport:
         cfg = dict(config or {})
+        frozen = getattr(self._account, "_holdout", None)
+        if frozen and (frozen["revealed"] or "holdout_start" not in cfg):
+            raise ValueError("This account already has a fixed holdout")
         if profile != "full" or cfg.keys() - {
             "seed",
             "permutations",
@@ -192,7 +261,19 @@ class RunResult:
         }:
             raise ValueError("Unknown research profile or option")
         model = self._model
-        nav = self._nav()
+        full_nav = self._account.net_asset_value
+        cut = None
+        unavailable: dict[str, str] = {}
+        if "holdout_start" in cfg:
+            cut = pd.Timestamp(cfg["holdout_start"])
+            if cut.tzinfo is None and pd.DatetimeIndex(full_nav.index).tz is not None:
+                cut = cut.tz_localize(pd.DatetimeIndex(full_nav.index).tz)
+        nav = self._nav(before=cut)
+        if nav.iloc[-1] <= 0:
+            return self._insolvency(nav)
+        if cut is not None and len(full_nav) - len(nav) < 2:
+            raise ValueError("Insufficient training history or holdout history")
+        train = nav
         if getattr(self._account, "periods_per_year", 252) != 252:
             raise ValueError("Full research requires 252 sessions per year")
         lookback = cfg.get("lookback", 63)
@@ -201,12 +282,17 @@ class RunResult:
         rate = model._risk_free_rate
         r = nav.pct_change(fill_method=None).iloc[1:]
         performance = _stats(r, rate, nav.index[0])
+        valuation = self._valuation(nav)
         benchmark = cfg.get("benchmark_returns", getattr(self._account, "benchmark_returns", None))
         comparisons: dict[str, Any] = {}
         if benchmark is not None:
             if not isinstance(benchmark, pd.Series) or not benchmark.index.is_unique:
                 raise ValueError("Expected dated benchmark returns")
             benchmark = benchmark.reindex(r.index)
+            if not np.isfinite(benchmark).all() or (benchmark <= -1).any():
+                unavailable["benchmark"] = "Incomplete benchmark on research sessions"
+                benchmark = None
+        if benchmark is not None:
             comparisons["benchmark"] = _stats(benchmark, rate, nav.index[0])
             # Both volatility estimates use only observations available before each session.
             ratio = (
@@ -222,15 +308,27 @@ class RunResult:
                 )
         evidence: dict[str, Any] = dict(
             metadata=dict(
-                risk_diagnostics=getattr(model, "_risk_diagnostics", {}),
+                risk_diagnostics=getattr(model, "_risk_diagnostics", {}) if cut is None else {},
                 limit_violations={
                     k: v
                     for k, v in getattr(model, "_rebalance_stats", {}).items()
-                    if k.endswith("_limit_violation")
+                    if cut is None and k.endswith("_limit_violation")
                 },
                 annualization={"basis": "calendar", "minimum_sessions": 20},
                 strategy=model.strategy_name,
+                price_basis=model.price_basis,
+                cost_profile=model.cost_profile,
+                allow_leverage=model.allow_leverage,
+                allow_unlimited_margin=model.allow_unlimited_margin,
+                cash_buffer=model._json_safe(model._cash_reserve(nav.index))
+                if model.execution_mode == "weights"
+                else None,
                 engine=__version__,
+                max_stale_exposure=model.max_stale_exposure,
+                units="raw" if model.price_basis == "raw" else "adjusted",
+                initial_cash_sessions=int(
+                    (~self._account.positions.loc[nav.index].ne(0).any(axis=1).cummax()).sum()
+                ),
                 start=str(nav.index[0]),
                 end=str(nav.index[-1]),
                 risk_free_rate=rate,
@@ -243,26 +341,25 @@ class RunResult:
             audit=dict(nav_sha256=_digest(nav)),
             annual_returns=((1 + r).groupby(pd.DatetimeIndex(r.index).year).prod() - 1).to_dict(),
         )
-        unavailable: dict[str, str] = {}
-        train = nav
-        if "holdout_start" in cfg:
-            cut = pd.Timestamp(cfg["holdout_start"])
-            if cut.tzinfo is None and pd.DatetimeIndex(nav.index).tz is not None:
-                cut = cut.tz_localize(pd.DatetimeIndex(nav.index).tz)
-            train = nav[nav.index < cut]
-            if len(train) < 3:
-                raise ValueError("Insufficient training history")
-            evidence["holdout"] = dict(
-                start=str(cut),
-                independence="Not verified",
-                performance=_stats(r[r.index >= cut], rate),
-            )
+        if cut is not None:
+            evidence["holdout"] = dict(start=str(cut), independence="Not verified")
         else:
             unavailable["holdout"] = "No predeclared date supplied"
 
+        evidence["stale_mark_exposure"] = valuation
+        evidence["missing_execution_prices"] = [
+            row
+            for row in getattr(self._account, "missing_execution_prices", ())
+            if pd.to_datetime(row["date"], utc=True) in pd.to_datetime(nav.index, utc=True)
+        ]
+
         def comparable(candidate: RunResult) -> bool:
+            if candidate._valuation(nav)["blocked"]:
+                return False
+            if candidate._model.price_basis != model.price_basis:
+                raise ValueError("Different price basis in candidate account")
             return (
-                candidate._nav().index.equals(nav.index)
+                candidate._nav(before=cut).loc[: nav.index[-1]].index.equals(nav.index)
                 and model.initial_capital == candidate._model.initial_capital
                 and model.base_currency == candidate._model.base_currency
                 and model.instruments_data.get_feature("adj_close")
@@ -271,7 +368,7 @@ class RunResult:
             )
 
         variants = cfg.get("variants", {})
-        if variants:
+        if variants and not valuation["blocked"]:
             paths = {"control": train}
             for label, variant in variants.items():
                 if (
@@ -281,7 +378,7 @@ class RunResult:
                     or not comparable(variant)
                 ):
                     raise ValueError("Expected distinct trial labels and identical sessions")
-                paths[label] = variant._nav().loc[train.index]
+                paths[label] = variant._nav(before=cut).loc[train.index]
             panel = pd.DataFrame(paths)
             with TemporaryDirectory() as tmp:
                 evidence["statistical_validation"] = selection(
@@ -315,6 +412,10 @@ class RunResult:
             and model.weight_execution == "fast"
             and not model.cash_yield_annual
             and isinstance(model.weight_cost_model, FixedBpsWeightCostModel)
+            and not valuation["marks"]
+            and np.isfinite(model.instruments_data.get_feature("adj_close").loc[nav.index])
+            .all()
+            .all()
         ):
             close = model.instruments_data.get_feature("adj_close").loc[nav.index]
             flags = self._account.rebalance_flags.loc[nav.index].astype(bool)
@@ -331,12 +432,16 @@ class RunResult:
             if not np.allclose(nav, base, rtol=1e-9, atol=1e-7):
                 raise ValueError("Zero-stress replay does not reproduce the original account")
             stress = {
-                f"delay_{d}": _stats(replay(weights, d).pct_change(fill_method=None).iloc[1:], rate)
+                f"delay_{d}": _stats(
+                    replay(weights, d).pct_change(fill_method=None).iloc[1:], rate, nav.index[0]
+                )
                 for d in (1, 2, 3)
             }
             for factor in (2, 3, 5):
                 stress[f"cost_{factor}x"] = _stats(
-                    replay(weights, multiple=factor).pct_change(fill_method=None).iloc[1:], rate
+                    replay(weights, multiple=factor).pct_change(fill_method=None).iloc[1:],
+                    rate,
+                    nav.index[0],
                 )
             evidence["execution_stress"] = stress
             volume = model.instruments_data.get_feature("volume")
@@ -348,6 +453,7 @@ class RunResult:
                 peak = participation.max().max()
                 evidence["capacity"] = dict(
                     method="Peak implied trade / prior 20-session average volume",
+                    passed=not bool(((trades > 0) & ~valid).any().any()) and np.isfinite(peak),
                     peak_participation=peak,
                     half_volume_peak=2 * peak,
                     uncovered_trades=int(((trades > 0) & ~valid).sum().sum()),
@@ -365,15 +471,27 @@ class RunResult:
             if not np.isfinite(inv).all().all():
                 raise ValueError("Undefined inverse volatility")
             evidence["alternative_portfolios"] = {
-                name: _stats(replay(w).pct_change(fill_method=None).iloc[1:], rate)
+                name: _stats(replay(w).pct_change(fill_method=None).iloc[1:], rate, nav.index[0])
                 for name, w in [("equal_weight", equal), ("inverse_volatility", inv)]
             }
-            rng = np.random.default_rng(cfg.get("seed", 0))
-            shuffled = weights.copy()
-            shuffled.iloc[:] = weights.to_numpy()[:, rng.permutation(len(close.columns))]
-            evidence["alternative_portfolios"]["random_assignment"] = _stats(
-                replay(shuffled).pct_change(fill_method=None).iloc[1:], rate
-            )
+            if "seed" in cfg:
+                rng = np.random.default_rng(cfg["seed"])
+                assignments = []
+                for _ in range(cfg.get("permutations", 100)):
+                    shuffled = weights.copy()
+                    shuffled.iloc[:] = weights.to_numpy()[:, rng.permutation(len(close.columns))]
+                    assignments.append(
+                        _stats(
+                            replay(shuffled).pct_change(fill_method=None).iloc[1:],
+                            rate,
+                            nav.index[0],
+                        )
+                    )
+                evidence["alternative_portfolios"]["random_assignment"] = dict(
+                    seed=cfg["seed"], trials=assignments
+                )
+            else:
+                unavailable["random_assignment"] = "Supply an explicit seed"
             config_mc = MCPTConfig(
                 seed=cfg.get("seed", 0),
                 n_permutations=cfg.get("permutations", 100),
@@ -388,44 +506,98 @@ class RunResult:
             evidence["permutation_tests"]["scope"] = "Gross timing diagnostic without ledger costs"
         else:
             unavailable["weight_replay"] = (
-                "Requires fast weights with fixed basis-point costs and zero cash yield"
+                "Requires complete prices, fast weights, fixed bps costs and zero cash yield"
             )
         if "next_open" in cfg:
             other = cfg["next_open"]
+
+            def execution_inputs(account: RunResult) -> tuple[Any, ...]:
+                bt = account._model
+                events = bt.equity_events
+                buffer = bt._cash_reserve(nav.index)
+                reserve = (
+                    buffer if isinstance(buffer, pd.Series) else pd.Series(buffer, index=nav.index)
+                )
+                return (
+                    _digest(reserve),
+                    _digest(bt.instruments_data.get_feature("close").loc[nav.index]),
+                    bt.financing,
+                    bt.cash_yield_annual,
+                    None
+                    if events is None
+                    else tuple(
+                        action for action in events.actions if action.session <= nav.index[-1]
+                    ),
+                    None
+                    if events is None or events.membership is None
+                    else _digest(events.membership),
+                )
+
             if (
                 other._model.execution_mode != "weights"
                 or other._model.weight_execution != "orders"
                 or other._model.fill_engine.fill_at != "open"
                 or model.strategy_name != other._model.strategy_name
                 or not comparable(other)
+                or execution_inputs(self) != execution_inputs(other)
                 or not model.instruments_data.get_feature(
                     "strategies", model.strategy_name, "weights"
-                ).equals(
+                )
+                .loc[nav.index]
+                .equals(
                     other._model.instruments_data.get_feature(
                         "strategies", model.strategy_name, "weights"
-                    )
+                    ).loc[nav.index]
                 )
-                or not model.instruments_data.get_feature("open").equals(
-                    other._model.instruments_data.get_feature("open")
-                )
+                or not model.instruments_data.get_feature("open")
+                .loc[nav.index]
+                .equals(other._model.instruments_data.get_feature("open").loc[nav.index])
             ):
                 raise ValueError("Expected a matching next-open order account")
             evidence.setdefault("execution_stress", {})["next_open"] = _stats(
-                other._nav().pct_change(fill_method=None).iloc[1:], rate
+                other._nav(before=cut).loc[nav.index].pct_change(fill_method=None).iloc[1:],
+                rate,
+                nav.index[0],
             )
         else:
             unavailable["next_open"] = "Supply an independently executed next-open account"
         thresholds = cfg.get("thresholds", {})
         checks = {}
         for name, value in thresholds.items():
-            if name not in ("sharpe", "cagr", "max_drawdown") or not np.isfinite(value):
+            if (
+                name not in ("sharpe", "cagr", "max_drawdown_floor")
+                or not np.isfinite(value)
+                or (name == "max_drawdown_floor" and not -1 <= value <= 0)
+            ):
                 raise ValueError("Expected finite minimum thresholds")
-            observed = performance[name]
+            observed = performance["max_drawdown" if name == "max_drawdown_floor" else name]
             checks[name] = dict(
                 minimum=value,
                 observed=observed,
                 passed=observed >= value if observed is not None else None,
             )
+        if valuation["blocked"]:
+            unavailable["performance"] = valuation["reason"]
+            evidence["diagnostics"] = dict(status="unverified", performance=performance)
+            evidence["performance"] = None
+            for check in checks.values():
+                check["passed"] = None
         evidence["validation_checks"] = checks
         evidence["unavailable"] = unavailable
-        return ResearchReport(clean(evidence))
+        data = clean(evidence)
+        if cut is not None:
+            audit = hashlib.sha256(
+                json.dumps(data, sort_keys=True, allow_nan=False).encode()
+            ).hexdigest()
+            if frozen and audit != frozen["audit"]:
+                raise ValueError("The research report has already been fixed")
+            if not frozen:
+                self._account._holdout = dict(
+                    cut=cut,
+                    rate=rate,
+                    base=nav.index[-1],
+                    digest=_digest(full_nav),
+                    audit=audit,
+                    revealed=False,
+                )
+        return ResearchReport(data)

@@ -24,6 +24,7 @@ def prepare_local_data(
     instruments: list[str] | None = None,
     start: str | None = None,
     end: str | None = None,
+    price_basis: str = "total_return",
 ) -> dict[str, Any]:
     """Validate observations and initialize observed, derived and pre-trade state."""
     frame = observations.copy(deep=True)
@@ -64,7 +65,12 @@ def prepare_local_data(
     if invalid.any():
         row = frame.loc[invalid].iloc[0]
         raise ValueError(f"Local CSV has incoherent OHLC for {row['symbol']} at {row['date']}")
-    if not np.isclose(frame["close"], frame["adj_close"], rtol=rtol, atol=0).all():
+    if price_basis not in ("raw", "split_adjusted", "total_return"):
+        raise ValueError("Invalid price_basis")
+    if (
+        price_basis != "raw"
+        and not np.isclose(frame["close"], frame["adj_close"], rtol=rtol, atol=0).all()
+    ):
         raise ValueError("Local CSV requires all OHLC prices on the adjusted-close basis")
 
     available = sorted(frame["symbol"].unique().tolist())
@@ -153,12 +159,9 @@ def load_csv_data(path: str, **selection: Any) -> dict[str, Any]:
     return _load_local_data(path, file_format="csv", **selection)
 
 
-def _load_local_data(
-    data: str | os.PathLike[str] | pd.DataFrame,
-    *,
-    file_format: str | None,
-    **selection: Any,
-) -> dict[str, Any]:
+def _read_observations(
+    data: str | os.PathLike[str] | pd.DataFrame, file_format: str | None
+) -> tuple[pd.DataFrame, bytes, str, str | None, str]:
     file_name: str | None = None
     if isinstance(data, pd.DataFrame):
         observations = data.copy(deep=True)
@@ -183,6 +186,18 @@ def _load_local_data(
                     "Parquet input requires the optional reader: "
                     'pip install "quantjourney-bt[parquet]"'
                 ) from error
+    return observations, content, input_format, file_name, hash_basis
+
+
+def _load_local_data(
+    data: str | os.PathLike[str] | pd.DataFrame,
+    *,
+    file_format: str | None,
+    **selection: Any,
+) -> dict[str, Any]:
+    observations, content, input_format, file_name, hash_basis = _read_observations(
+        data, file_format
+    )
     result = prepare_local_data(observations, **selection)
     if input_format == "dataframe":
         content = (
@@ -200,7 +215,7 @@ def _load_local_data(
         "input_format": input_format,
         "sha256": hashlib.sha256(content).hexdigest(),
         "sha256_basis": hash_basis,
-        "price_basis": "all OHLC adjusted; volume as supplied",
+        "price_basis": selection.get("price_basis", "total_return"),
         "requested_start": selection.get("start"),
         "requested_end": selection.get("end"),
         "actual_start": result["summary"]["start"],

@@ -72,6 +72,8 @@ def _local_prices() -> pd.DataFrame | None:
 
 async def _run(prices: pd.DataFrame | None) -> LongShortMomentum:
     strategy = LongShortMomentum(
+        cash_buffer=0.05,
+        allow_leverage=True,
         source="local" if prices is not None else "sample",
         local_data=prices,
         strategy_name="ExampleWeights40_Liquidity",

@@ -60,7 +60,7 @@ class RSIReversionForWF(Backtester):
     """Weekly RSI(14) mean-reversion long/cash, walk-forward subject."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        rsi = self.instruments_data.get_feature("RSI_14_close")
+        rsi = self.instruments_data.get_feature("RSI_14_adj_close")
         signals = pd.DataFrame(0.0, index=rsi.index, columns=rsi.columns)
         holding = pd.Series(False, index=rsi.columns)
         for date, row in rsi.iterrows():
@@ -91,6 +91,7 @@ def _build_strategy(
         strategy_name=strategy_name,
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"],
         backtest_period=backtest_period or {"start": "2000-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

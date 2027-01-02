@@ -94,10 +94,14 @@ class CPCVFoldScheme:
             raise ValueError("Incomplete path reconstruction")
         return pd.DataFrame(result, index=dates, columns=[f"path_{i + 1}" for i in range(paths)])
 
-    def select(self, returns: pd.DataFrame, *, annual_rate: float) -> pd.DataFrame:
+    def select(
+        self, returns: pd.DataFrame, *, annual_rate: float, periods_per_year: int = 252
+    ) -> pd.DataFrame:
         """Reselect a fixed return series by daily excess Sharpe. Average tied winners."""
         if (
-            returns.empty
+            type(periods_per_year) is not int
+            or periods_per_year <= 0
+            or returns.empty
             or not returns.columns.is_unique
             or not np.isfinite(annual_rate)
             or not np.isfinite(returns.to_numpy(dtype=float)).all()
@@ -107,7 +111,7 @@ class CPCVFoldScheme:
         def select_split(train: pd.DatetimeIndex, test: pd.DatetimeIndex) -> pd.Series:
             sample = returns.loc[train]
             vol = sample.std().where(sample.max() > sample.min())
-            scores = ((sample.mean() - annual_rate / 252) / vol).round(12)
+            scores = ((sample.mean() - annual_rate / periods_per_year) / vol).round(12)
             if not np.isfinite(scores).all():
                 raise ValueError("Undefined training Sharpe")
             return returns.loc[test, scores.eq(scores.max())].mean(axis=1)

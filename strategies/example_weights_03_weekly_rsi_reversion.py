@@ -39,7 +39,7 @@ class WeeklyRSIReversion(Backtester):
     """RSI mean-reversion strategy with weekly execution."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        rsi = self.instruments_data.get_feature("RSI_14_close")
+        rsi = self.instruments_data.get_feature("RSI_14_adj_close")
         signals = pd.DataFrame(0.0, index=rsi.index, columns=rsi.columns)
         in_position = pd.Series(False, index=rsi.columns)
 
@@ -68,6 +68,7 @@ async def main() -> None:
         strategy_name="ExampleWeights03_WeeklyRSIReversion",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"],
         backtest_period={"start": "2000-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

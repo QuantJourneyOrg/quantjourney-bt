@@ -55,7 +55,7 @@ class PreTradeRisk:
         max_margin_utilization: float | None = None,
         max_gross_leverage: float | None = None,
         allow_short: bool = True,
-        reserve_pending_orders: bool = False,
+        reserve_pending_orders: bool | None = None,
         tolerance: float = 1e-9,
     ) -> None:
         for name, value in (
@@ -71,7 +71,12 @@ class PreTradeRisk:
         self.max_gross_leverage = max_gross_leverage
         self.max_position_size: float | None = None
         self.allow_short = bool(allow_short)
-        self.reserve_pending_orders = bool(reserve_pending_orders)
+        self._reserve_explicit = reserve_pending_orders is not None
+        self.reserve_pending_orders = (
+            max_margin_utilization is not None
+            if reserve_pending_orders is None
+            else bool(reserve_pending_orders)
+        )
         self.tolerance = float(tolerance)
 
     def funding_profile(self) -> dict[str, object]:
@@ -168,7 +173,8 @@ class PreTradeRisk:
             portfolio.nav,
             contract_spec_resolver,
         )
-        projected_buying_power = float(portfolio.nav) - projected_margin
+        collateral = portfolio.buying_power + portfolio.margin_used
+        projected_buying_power = collateral - projected_margin
 
         # Risk-reducing orders remain executable even when the book is already
         # outside an opening limit. This is required for closes and deleveraging.
@@ -186,7 +192,7 @@ class PreTradeRisk:
             ):
                 return self._reject("projected exposure exceeds position limit")
         if not risk_reducing and self.max_margin_utilization is not None:
-            allowed_margin = max(float(portfolio.nav), 0.0) * float(self.max_margin_utilization)
+            allowed_margin = max(collateral, 0.0) * float(self.max_margin_utilization)
             if projected_margin > allowed_margin + self.tolerance:
                 return PreTradeDecision(
                     approved=False,
@@ -358,7 +364,7 @@ class PreTradeRisk:
             approved=approved,
             reason=reason,
             projected_margin=margin,
-            projected_buying_power=float(portfolio.nav) - margin,
+            projected_buying_power=portfolio.buying_power + portfolio.margin_used - margin,
             projected_gross_leverage=gross,
         )
 

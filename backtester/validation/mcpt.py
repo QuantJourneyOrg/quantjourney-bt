@@ -167,7 +167,7 @@ class MCPTResult:
     mode: str
     metric: str
     observed: float
-    p_value: float
+    p_value: float | None
     z_score: float
     null_distribution: np.ndarray
     n_permutations: int
@@ -203,7 +203,7 @@ class MCPTResult:
     @property
     def verdict(self) -> str:
         """Plain-language reading of the p-value."""
-        if not math.isfinite(self.p_value):
+        if self.p_value is None or not math.isfinite(self.p_value):
             return "p-value unavailable"
         evidence = {
             "signal_timing": "calendar-alignment skill",
@@ -255,7 +255,9 @@ class MCPTResult:
             )
         lines += [
             f"z-score vs null:    {self.z_score:.2f}",
-            f"p-value:            {self.p_value:.4f}",
+            f"p-value:            {self.p_value:.4f}"
+            if self.p_value is not None
+            else "p-value unavailable",
             f"Verdict:            {self.verdict}",
         ]
         if self.engine_nav_sharpe is not None:
@@ -371,12 +373,15 @@ class MCPTRunner:
         """
         cfg = self._require_mode("signal_timing")
         W, R = self._align(weights, instrument_returns)
+        common = np.isfinite(R).all(axis=1)
+        if common.sum() < 2:
+            raise ValueError("Insufficient common sessions")
 
         rf_per_period = cfg.risk_free_rate / float(periods_per_year)
-        observed_returns = self._portfolio_returns(W, R)
+        observed_returns = self._portfolio_returns(W, R)[common]
         observed = self._metric_from_returns(observed_returns, rf_per_period)
 
-        n_rows = W.shape[0]
+        n_rows = int(common.sum())
         aligned_weights = pd.DataFrame(W, index=weights.index, columns=weights.columns)
         n_paths = min(cfg.store_null_paths, cfg.n_permutations)
         null_paths = np.empty((n_paths, n_rows)) if n_paths else None
@@ -390,7 +395,7 @@ class MCPTRunner:
                 rng=rng,
                 block_size=cfg.block_size,
             ).to_numpy(dtype=float)
-            perm_returns = self._portfolio_returns(null_weights, R)
+            perm_returns = self._portfolio_returns(null_weights, R)[common]
             null[i] = self._metric_from_returns(perm_returns, rf_per_period)
             if null_paths is not None and i < n_paths:
                 null_paths[i] = self._display_nav(perm_returns)
@@ -403,7 +408,9 @@ class MCPTRunner:
             engine_nav_sharpe=engine_nav_sharpe,
             observed_nav=self._display_nav(observed_returns) if n_paths else None,
             null_nav_paths=null_paths,
-            nav_index=weights.index if n_paths else None,
+            nav_index=weights.index[common] if n_paths else None,
+            excluded=int((~common).sum()),
+            ragged=int(np.argmax(common)),
         )
 
     def run_bars(
@@ -435,10 +442,17 @@ class MCPTRunner:
         cfg = self._require_mode("bar_permutation")
         rf_per_period = cfg.risk_free_rate / float(periods_per_year)
 
-        observed_returns = self._strategy_returns_on(prices, weight_fn)
+        if not prices.index.is_unique or not prices.index.is_monotonic_increasing:
+            raise ValueError("Expected distinct ordered sessions")
+        common = np.isfinite(prices.pct_change(fill_method=None).to_numpy(dtype=float)).all(axis=1)
+        if not len(common) or not common.any():
+            raise ValueError("Insufficient common sessions")
+        # A complete opening row represents initial cash before any exposure.
+        common[0] = bool(np.isfinite(prices.iloc[0]).all())
+        observed_returns = self._strategy_returns_on(prices, weight_fn)[common]
         observed = self._metric_from_returns(observed_returns, rf_per_period)
 
-        n_rows = len(prices)
+        n_rows = int(common.sum())
         n_paths = min(cfg.store_null_paths, cfg.n_permutations)
         null_paths = np.empty((n_paths, n_rows)) if n_paths else None
 
@@ -446,7 +460,7 @@ class MCPTRunner:
         null = np.empty(cfg.n_permutations, dtype=float)
         for i in range(cfg.n_permutations):
             permuted = permute_bars(prices, rng=rng)
-            perm_returns = self._strategy_returns_on(permuted, weight_fn)
+            perm_returns = self._strategy_returns_on(permuted, weight_fn)[common]
             null[i] = self._metric_from_returns(perm_returns, rf_per_period)
             if null_paths is not None and i < n_paths:
                 null_paths[i] = self._display_nav(perm_returns)
@@ -458,7 +472,9 @@ class MCPTRunner:
             metric_is_per_period_sharpe=cfg.metric == "sharpe",
             observed_nav=self._display_nav(observed_returns) if n_paths else None,
             null_nav_paths=null_paths,
-            nav_index=prices.index if n_paths else None,
+            nav_index=prices.index[common] if n_paths else None,
+            ragged=int(np.argmax(common)),
+            excluded=int((~common).sum()),
         )
 
     def run_training(
@@ -596,17 +612,23 @@ class MCPTRunner:
         observed_nav: np.ndarray | None = None,
         null_nav_paths: np.ndarray | None = None,
         nav_index: pd.Index | None = None,
+        excluded: int = 0,
+        ragged: int = 0,
     ) -> MCPTResult:
         """Rank the observed metric in the null and assemble the result —
         shared by all three modes."""
         cfg = self._config
 
-        # NaN draws carry no rank information and are excluded; ±inf draws
+        # NaN draws invalidate inference. Infinite draws
         # (possible for profit_factor) stay in the ranking — dropping them
         # would bias the p-value downward.
         rank_null = null[~np.isnan(null)]
         finite_null = null[np.isfinite(null)]
         warnings: list[str] = []
+        if excluded:
+            warnings.append(
+                f"Common calendar excluded {excluded} sessions. ragged head sessions {ragged}"
+            )
         if cfg.mode == "signal_timing" and cfg.weight_null == "row_permutation":
             warning = (
                 "row_permutation destroys serial persistence, holding periods and "
@@ -622,15 +644,13 @@ class MCPTRunner:
         if n_dropped:
             warnings.append(
                 f"{n_dropped}/{cfg.n_permutations} permutations produced a "
-                "NaN metric and were excluded from the null"
+                "NaN metric. The permutation test failed"
             )
 
-        if math.isnan(observed) or rank_null.size == 0:
-            p_value = float("nan")
+        if math.isnan(observed) or n_dropped or np.isnan(null).any() or rank_null.size == 0:
+            p_value = None
             z = float("nan")
-            warnings.append(
-                "observed metric is NaN or the entire null distribution is NaN; p-value unavailable"
-            )
+            warnings.append("Incomplete observed or null metric. The p-value is unavailable")
         else:
             # Add-one (never-zero) right-tail p-value for higher-is-better
             # metrics. observed may be ±inf (e.g. profit_factor with zero
@@ -655,7 +675,7 @@ class MCPTRunner:
             metric=cfg.metric,
             observed=float(observed),
             observed_annualized=observed_ann,
-            p_value=float(p_value),
+            p_value=p_value,
             z_score=float(z),
             null_distribution=null,
             n_permutations=cfg.n_permutations,
@@ -672,7 +692,7 @@ class MCPTRunner:
 
         logger.info(
             f"[MCPT] {cfg.mode}: observed {cfg.metric}={observed:.4f}, "
-            f"p={p_value:.4f} over {rank_null.size} permutations — {result.verdict}"
+            f"p={p_value} over {rank_null.size} permutations — {result.verdict}"
         )
         return result
 
@@ -683,6 +703,13 @@ class MCPTRunner:
         missing = [c for c in weights.columns if c not in instrument_returns.columns]
         if missing:
             raise ValueError(f"instrument_returns is missing columns present in weights: {missing}")
+        for table in (weights, instrument_returns):
+            if (
+                not table.index.is_unique
+                or not table.index.is_monotonic_increasing
+                or not table.columns.is_unique
+            ):
+                raise ValueError("Expected distinct instruments and unique ordered dates")
         rets = instrument_returns.reindex(index=weights.index, columns=weights.columns)
 
         W = weights.to_numpy(dtype=float)

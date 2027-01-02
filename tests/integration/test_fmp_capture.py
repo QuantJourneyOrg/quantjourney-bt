@@ -57,7 +57,12 @@ def test_capture_and_offline_replay(incomplete, tmp_path, monkeypatch):
         day = "2023-12-29" if request.url.params["from"].startswith("2023") else "2024-01-02"
         return httpx.Response(
             200,
-            json=[
+            json=(
+                [dict(symbol="AAPL", date="2023-12-28", marketCap=19999)]
+                if day == "2023-12-29" and route == "historical-market-capitalization"
+                else []
+            )
+            + [
                 dict(
                     symbol="AAPL",
                     date=day,
@@ -94,3 +99,6 @@ def test_capture_and_offline_replay(incomplete, tmp_path, monkeypatch):
     assert "filing-lag" in data.source
     prices = pd.read_csv(out / "prices.csv")
     assert prices.close.equals(prices.adj_close)
+    caps = pd.read_csv(out / "market_cap.csv")
+    assert (caps.observation_date < caps.date).all()
+    assert caps.iloc[-1].observation_date == "2023-12-29"

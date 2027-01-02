@@ -30,6 +30,8 @@ class TrialRecord:
     metrics: dict[str, float] | None = None  # full metrics snapshot
     duration_seconds: float = 0.0
     pruned: bool = False
+    origin: str = "search"
+    reason: str | None = None
     state: str = "COMPLETE"  # COMPLETE | PRUNED | FAIL
 
 
@@ -117,6 +119,8 @@ class OptimizationResult:
                     "duration_seconds": round(t.duration_seconds, 3),
                     "pruned": t.pruned,
                     "state": t.state,
+                    "origin": t.origin,
+                    "reason": t.reason,
                 }
                 for t in self.trials
             ],

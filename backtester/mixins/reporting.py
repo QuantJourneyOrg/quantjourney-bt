@@ -168,6 +168,8 @@ class ReportingMixin:
     @classmethod
     def _json_safe(cls, value: Any) -> Any:
         """Convert run metadata to strict JSON-compatible values."""
+        if isinstance(value, pd.Series):
+            return cls._json_safe(value.to_dict())
         if isinstance(value, dict):
             return {str(key): cls._json_safe(item) for key, item in value.items()}
         if isinstance(value, (list, tuple, set)):
@@ -195,14 +197,43 @@ class ReportingMixin:
             if (direct or targets) and risk is not None and hasattr(risk, "funding_profile")
             else {"profile": "unknown" if direct or targets else "weight_account"}
         )
+        profile = getattr(getattr(self, "portfolio_data", None), "funding_profile", None) or profile
         period = getattr(self, "backtest_period", None)
         cash = getattr(getattr(self, "portfolio_data", None), "cash", None)
         rate = float(getattr(self, "cash_yield_annual", 0))
         no_credit = None
         if isinstance(cash, pd.Series) and len(cash):
             no_credit = int((cash.iloc[:-1] <= 0).sum()) if rate else len(cash) - 1
+        buffer = getattr(
+            getattr(self, "portfolio_data", None), "cash_buffer", getattr(self, "cash_buffer", None)
+        )
+        weight_model = getattr(self, "weight_cost_model", None)
+        commission = getattr(getattr(self, "fill_engine", None), "commission", None)
+        positions = getattr(getattr(self, "portfolio_data", None), "positions", None)
+        opening = None
+        if isinstance(positions, pd.DataFrame):
+            opening = int((~positions.ne(0).any(axis=1).cummax()).sum())
         return {
+            "initial_cash_sessions": opening,
+            "units": "raw" if getattr(self, "price_basis", None) == "raw" else "adjusted",
+            "cost_profile": getattr(self, "cost_profile", None),
+            "bps": getattr(
+                commission, "bps", 0 if getattr(self, "cost_profile", None) == "zero" else None
+            )
+            if direct or targets
+            else getattr(weight_model, "total_bps", None),
+            "cash_buffer": self._json_safe(buffer),
+            "gross_scaler": None if direct or buffer is None else self._json_safe(1.0 - buffer),
+            "allow_leverage": getattr(self, "allow_leverage", False),
+            "allow_unlimited_margin": getattr(self, "allow_unlimited_margin", False),
             "risk_diagnostics": getattr(self, "_risk_diagnostics", {}),
+            "max_stale_exposure": getattr(self, "max_stale_exposure", 0.0),
+            "stale_mark_exposure": getattr(
+                getattr(self, "portfolio_data", None), "stale_mark_exposure", {}
+            ),
+            "missing_execution_prices": getattr(
+                getattr(self, "portfolio_data", None), "missing_execution_prices", ()
+            ),
             "annualization": {"basis": "calendar", "minimum_sessions": 20},
             "frozen_allocation": "no_upscaling",
             "limit_violations": {
@@ -224,7 +255,7 @@ class ReportingMixin:
             ),
             "funding_policy": getattr(self, "funding_policy", "conservative") if targets else None,
             "funding_profile": profile,
-            "price_basis": "undeclared unless specified in the input manifest",
+            "price_basis": getattr(self, "price_basis", None),
             "transport": "local"
             if getattr(self, "_local_data_input", None) is not None
             else "sample"
@@ -239,8 +270,8 @@ class ReportingMixin:
             "risk_free_rate": getattr(self, "_risk_free_rate", None),
             "cash_yield_day_count": "ACT/365 Fixed",
             "cash_intervals_without_credit": no_credit,
-            "financing_model": "none",
-            "borrow_model": "none",
+            "financing_model": profile.get("financing_model", "none"),
+            "borrow_model": profile.get("borrow_model", "none"),
             "instruments": list(getattr(self, "instruments", []) or []),
             "backtest_period": {
                 "start": getattr(period, "start", None),
@@ -325,6 +356,10 @@ class ReportingMixin:
         print(f"{'─' * 60}")
         print(f"  Initial NAV:  ${self.initial_capital:>14,.2f}")
         print(f"  Final NAV:    ${nav.iloc[-1]:>14,.2f}")
+        valuation = getattr(getattr(self, "portfolio_data", None), "stale_mark_exposure", {})
+        if valuation.get("blocked"):
+            print(f"  Unverified metrics. {valuation.get('reason')}")
+            return
         print(f"  Total Return: {((nav.iloc[-1] / nav.iloc[0]) - 1) * 100:>13.2f}%")
         periods_per_year = max(int(getattr(self.portfolio_data, "periods_per_year", 252)), 1)
         print(f"  Ann. Volatility: {ret.std() * np.sqrt(periods_per_year) * 100:>10.2f}%")

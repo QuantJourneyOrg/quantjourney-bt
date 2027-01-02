@@ -40,7 +40,9 @@ def test_top_k_rank_failure_is_explicitly_not_exposed_as_pbo_only() -> None:
     )
     payload = result.to_dict()
     assert payload["walk_forward_top_k_rank_failure_rate"] == pytest.approx(0.5)
-    assert result.pbo == pytest.approx(0.5)  # deprecated read alias
+    assert result.walk_forward_top_k_rank_failure_rate == pytest.approx(0.5)
+    with pytest.warns(DeprecationWarning):
+        assert result.pbo is None
     assert "WF top-K rank failure" in result.summary()
 
 

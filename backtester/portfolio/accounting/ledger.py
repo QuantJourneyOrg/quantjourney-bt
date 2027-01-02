@@ -11,8 +11,9 @@ Licensed under the Apache License 2.0.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -72,6 +73,117 @@ class LedgerResult:
     average_entry_price_history: pd.DataFrame | None = None
     funding_profile: Mapping[str, object] = field(default_factory=dict)
     receivables: pd.Series | None = None
+    stale_mark_exposure: dict[str, Any] = field(default_factory=dict)
+    missing_execution_prices: tuple[dict[str, Any], ...] = ()
+
+
+def valuation_summary(marks: list[dict[str, Any]], limit: float, nav: pd.Series) -> dict[str, Any]:
+    """Apply the limit to each session, including gaps that later closed."""
+    if isinstance(limit, (bool, np.bool_)) or not np.isfinite(limit) or limit < 0:
+        raise ValueError("max_stale_exposure must be finite and non-negative")
+    dates = pd.to_datetime(nav.index, utc=True)
+    rows = [
+        r
+        for r in marks
+        if len(dates) and dates[0] <= pd.to_datetime(r["date"], utc=True) <= dates[-1]
+    ]
+    totals: dict[str, float] = {}
+    unknown = False
+    for row in rows:
+        if row["reason"] == "scheduled closure" or row["exposure"] is None:
+            continue
+        unknown |= row["reason"] == "unknown calendar"
+        totals[row["date"]] = totals.get(row["date"], 0.0) + row["exposure"]
+    peak = max(totals.values(), default=0.0)
+    insolvent = nav.le(0).any()
+    reason = (
+        "insolvency"
+        if insolvent
+        else "unknown calendar"
+        if unknown
+        else "stale exposure exceeds max_stale_exposure"
+        if peak > limit
+        else None
+    )
+    return dict(
+        status="insolvent"
+        if insolvent
+        else "unknown"
+        if unknown
+        else "stale"
+        if totals
+        else "observed",
+        blocked=bool(reason),
+        reason=reason,
+        peak=peak if totals or not insolvent else None,
+        max_stale_exposure=float(limit),
+        marks=rows,
+        sessions=totals,
+    )
+
+
+def _with_valuation(
+    result: LedgerResult,
+    prices: pd.DataFrame,
+    resolver: ContractSpecResolver,
+    expected_sessions: Mapping[str, pd.DatetimeIndex] | None,
+    max_stale_exposure: float,
+) -> LedgerResult:
+    prices = prices.reindex_like(result.positions)
+    marks: list[dict[str, Any]] = []
+    dates = pd.DatetimeIndex(result.nav.index)
+    for symbol in prices.columns.tolist():
+        spec = resolver(symbol)
+        sessions = (expected_sessions or {}).get(symbol)
+        timeline = dates
+        calendar = None
+        if sessions is not None and len(dates):
+            calendar = set(pd.DatetimeIndex(sessions).date)
+            # Audit missing whole sessions without inventing account observations.
+            absent = sorted(
+                d for d in calendar.difference(dates.date) if dates[0].date() < d < dates[-1].date()
+            )
+            if absent:
+                timeline = dates.union(pd.DatetimeIndex(absent, tz=dates.tz))
+        px = prices[symbol].reindex(timeline).to_numpy(dtype=float)
+        valid = np.isfinite(px)
+        if spec.asset_class != AssetClass.FUTURE or spec.inverse:
+            valid &= px > 0
+        if valid.all():
+            continue
+        source = dates.get_indexer(timeline, method="ffill")
+        held = result.positions[symbol].ne(0).to_numpy()[source]
+        last = np.maximum.accumulate(np.where(valid, np.arange(len(valid)), -1))
+        for pos in np.flatnonzero(~valid & held):
+            i = int(pos)
+            day = timeline[i]
+            prior = int(last[i])
+            known = (
+                calendar is not None
+                and sessions is not None
+                and sessions[0].date() <= day.date() <= sessions[-1].date()
+            )
+            closed = known and calendar is not None and day.date() not in calendar
+            value = abs(float(result.exposure_values[symbol].iloc[source[i]]))
+            capital = float(result.nav.iloc[source[i]])
+            marks.append(
+                dict(
+                    date=day.isoformat(),
+                    instrument=symbol,
+                    age=i - prior if prior >= 0 else None,
+                    last_mark=timeline[prior].isoformat() if prior >= 0 else None,
+                    exposure=value / capital if capital > 0 else None,
+                    reason="scheduled closure"
+                    if closed
+                    else "missing close"
+                    if known
+                    else "unknown calendar",
+                )
+            )
+    marks.sort(key=lambda r: (r["date"], r["instrument"]))
+    return replace(
+        result, stale_mark_exposure=valuation_summary(marks, max_stale_exposure, result.nav)
+    )
 
 
 class PortfolioLedger:
@@ -118,6 +230,7 @@ class PortfolioLedger:
     def reset(self) -> None:
         """Reset all per-run state while preserving configuration."""
         self.cash = self.initial_cash
+        self._settlements: dict[str, Decimal] = {}
         self.positions: dict[str, float] = {instrument: 0.0 for instrument in self.instruments}
         self.average_entry_price: dict[str, float | None] = {
             instrument: None for instrument in self.instruments
@@ -210,13 +323,29 @@ class PortfolioLedger:
     def trade_cash_value(self, instrument: str, quantity: float, price: float) -> float:
         """Unsigned-quantity transaction value with the market price sign."""
         spec = self._contract_spec(instrument)
+        if spec.asset_class == AssetClass.FUTURE:
+            return 0.0
         if spec.inverse:
             return spec.notional(quantity, price)
         return abs(float(quantity)) * float(price) * float(spec.multiplier) * float(spec.lot_size)
 
+    def _variation(self, instrument: str, quantity: float, price: float) -> Decimal:
+        """Profit since the last fill or daily settlement. Marking alone cannot move cash."""
+        if not quantity:
+            return Decimal(0)
+        spec = self._contract_spec(instrument)
+        base = self._settlements[instrument]
+        mark = Decimal(str(price))
+        scale = Decimal(str(quantity)) * Decimal(str(spec.multiplier))
+        if spec.inverse:
+            return scale * (1 / base - 1 / mark)
+        return scale * Decimal(str(spec.lot_size)) * (mark - base)
+
     def signed_position_value(self, instrument: str, quantity: float, price: float) -> float:
         """Mark a signed position using its instrument contract convention."""
         spec = self._contract_spec(instrument)
+        if spec.asset_class == AssetClass.FUTURE:
+            return float(self._variation(instrument, quantity, price))
         if spec.inverse:
             return float(-np.sign(quantity) * spec.notional(quantity, price))
         return float(quantity) * float(price) * float(spec.multiplier) * float(spec.lot_size)
@@ -256,8 +385,13 @@ class PortfolioLedger:
             + (-signed_cost if fill.side == OrderSide.BUY else signed_cost)
             - fill.commission
         )
+        if spec.asset_class == AssetClass.FUTURE:
+            variation = self._variation(fill.instrument, previous_position, fill.fill_price)
+            cash = float(Decimal(str(self.cash)) + variation - Decimal(str(fill.commission)))
         if not all(np.isfinite(v) for v in (cash, new_position, notional, cash_value)):
             raise ValueError("Nonfinite ledger projection")
+        if spec.asset_class == AssetClass.FUTURE:
+            self._settlements[fill.instrument] = Decimal(str(fill.fill_price))
         self.positions[fill.instrument] = new_position
         self.average_entry_price[fill.instrument] = average
         self.cash = cash
@@ -355,14 +489,13 @@ class PortfolioLedger:
         margin = self.margin_by_instrument(prices)
         current_nav = self._last_nav if nav is None else float(nav)
         margin_used = float(sum(margin.values()))
-        current_nav -= max(0.0, self.receivable)
         return PortfolioSnapshot(
             cash=float(self.cash),
             nav=current_nav,
             positions=dict(self.positions),
             prices=resolved_prices,
             margin_used=margin_used,
-            buying_power=current_nav - margin_used,
+            buying_power=current_nav - margin_used - max(0.0, self.receivable),
         )
 
     def record(
@@ -374,6 +507,17 @@ class PortfolioLedger:
         prices: Mapping[str, object],
     ) -> None:
         """Append one end-of-bar accounting snapshot."""
+        if self._settlements:
+            settled = dict(position_values)
+            balance = Decimal(str(self.cash))
+            for symbol in self._settlements:
+                mark = self.price_for_valuation(symbol, prices.get(symbol))
+                if mark is not None and self.positions[symbol]:
+                    balance += self._variation(symbol, self.positions[symbol], mark)
+                    self._settlements[symbol] = Decimal(str(mark))
+                    settled[symbol] = 0.0
+            self.cash = float(balance)
+            position_values = settled
         self._receivables.append(self.receivable)
         margin = self.margin_by_instrument(prices)
         exposure_values = self.exposure_values(prices)
@@ -577,6 +721,8 @@ def build_weight_ledger(
     cost_model: WeightCostModel,
     contract_spec_resolver: ContractSpecResolver,
     settlement_currency: str = "USD",
+    expected_sessions: Mapping[str, pd.DatetimeIndex] | None = None,
+    max_stale_exposure: float = 0.0,
 ) -> tuple[LedgerResult, WeightCostBreakdown, pd.DataFrame]:
     """Build the recursive compatibility ledger for target-weight mode.
 
@@ -616,6 +762,12 @@ def build_weight_ledger(
         trade_unit_values=trade_unit_values,
     )
 
+    actual_weights = actual_weights.loc[nav.index]
+    marked_prices = marked_prices.loc[nav.index]
+    terminal = bool(len(nav) and nav.iloc[-1] <= 0)
+    if terminal:
+        rebalance_flags = rebalance_flags.reindex(nav.index).copy()
+        rebalance_flags.iloc[-1] = False
     desired_exposure = actual_weights.multiply(nav, axis=0)
     positions = pd.DataFrame(
         0.0,
@@ -639,6 +791,8 @@ def build_weight_ledger(
                 unit_notional = np.abs(price) * spec.multiplier * spec.lot_size
             usable = np.isfinite(price) & np.isfinite(unit_notional) & (unit_notional > 0.0)
             quantity = np.where(usable, target_value / unit_notional, 0.0)
+            if terminal:
+                quantity[-1] = quantity[-2] if len(quantity) > 1 else 0.0
             if spec.inverse:
                 # sign(q) * notional(q, p) == q * multiplier / p
                 exposure = np.where(usable, quantity * spec.multiplier / price, 0.0)
@@ -656,7 +810,7 @@ def build_weight_ledger(
                 )
         positions[instrument] = quantity
         exposure_values[instrument] = exposure
-        position_values[instrument] = value
+        position_values[instrument] = 0.0 if spec.asset_class == AssetClass.FUTURE else value
     cash = (nav - position_values.sum(axis=1)).rename("cash")
     realized_weights = weights_from_position_values(exposure_values, nav)
     book_weights = weights_from_position_values(position_values, nav)
@@ -683,19 +837,25 @@ def build_weight_ledger(
 
     _assert_accounting_identity(nav, cash, position_values)
     return (
-        LedgerResult(
-            nav=nav,
-            cash=cash,
-            positions=positions,
-            position_values=position_values,
-            weights=realized_weights,
-            book_weights=book_weights,
-            exposure_values=exposure_values,
-            exposure_weights=realized_weights,
-            returns=returns,
-            margin_by_instrument=margin_by_instrument,
-            margin_used=margin_used,
-            buying_power=buying_power,
+        _with_valuation(
+            LedgerResult(
+                nav=nav,
+                cash=cash,
+                positions=positions,
+                position_values=position_values,
+                weights=realized_weights,
+                book_weights=book_weights,
+                exposure_values=exposure_values,
+                exposure_weights=realized_weights,
+                returns=returns,
+                margin_by_instrument=margin_by_instrument,
+                margin_used=margin_used,
+                buying_power=buying_power,
+            ),
+            prices,
+            contract_spec_resolver,
+            expected_sessions,
+            max_stale_exposure,
         ),
         cost_breakdown,
         position_changes,

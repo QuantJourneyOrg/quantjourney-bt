@@ -18,6 +18,7 @@ import httpx
 
 from backtester.observations._capture import (
     Row,
+    _caps,
     check_request,
     describe,
     fetch_json,
@@ -162,9 +163,14 @@ def capture_fmp(
                 ):
                     if target is caps and "market_cap" not in inputs:
                         continue
-                    for row in _fetch(client, endpoint, symbol, **window):
+                    first = (
+                        lower - timedelta(days=10) if target is caps and lower == start else lower
+                    )
+                    for row in _fetch(
+                        client, endpoint, symbol, **{**window, "from": first.isoformat()}
+                    ):
                         day = date.fromisoformat(row["date"])
-                        if not lower <= day <= upper:
+                        if not first <= day <= upper:
                             raise ValueError(f"Unexpected date from {endpoint}")
                         data: Row = {"symbol": symbol, "date": day.isoformat()}
                         if target is prices:
@@ -177,9 +183,19 @@ def capture_fmp(
                             # Split-adjusted price return only. Keep all four prices on one basis.
                             data["adj_close"] = row["close"]
                         else:
-                            data["market_cap"] = row["marketCap"]
+                            data["value"] = row["marketCap"]
                         target.append(data)
                 lower = upper + timedelta(days=1)
+    if "market_cap" in inputs:
+        caps = [
+            record
+            for symbol in instruments
+            for record in _caps(
+                symbol,
+                [r for r in caps if r["symbol"] == symbol],
+                [r for r in prices if r["symbol"] == symbol],
+            )
+        ]
     save_snapshot(
         output,
         instruments,

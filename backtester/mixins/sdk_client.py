@@ -233,6 +233,7 @@ class SDKClientMixin:
             if self.base_currency != "USD":
                 raise ValueError("Local data currently supports USD equities only")
             selection = {
+                "price_basis": getattr(self, "price_basis", "total_return"),
                 "instruments": None if self._csv_config else self.instruments,
                 "start": None if self._csv_config else self.backtest_period.start,
                 "end": None if self._csv_config else self.backtest_period.end,

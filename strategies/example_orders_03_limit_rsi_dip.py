@@ -47,7 +47,7 @@ class LimitRSIDipBuyer(Backtester):
         )
 
     def _compute_orders(self, date, bars, current_positions, nav) -> None:
-        rsi = self.instruments_data.get_feature("RSI_14_close")
+        rsi = self.instruments_data.get_feature("RSI_14_adj_close")
         if date not in rsi.index:
             return
 
@@ -92,6 +92,7 @@ async def main() -> None:
         **_credentials(),
         strategy_name="ExampleOrders03_LimitRSIDip",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2001-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

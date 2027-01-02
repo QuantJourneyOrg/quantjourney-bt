@@ -1,6 +1,6 @@
 Tags: backtester, financing
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -105,7 +105,31 @@ Do not deduct the recorded charges again from NAV returns.
 
 [Financing code](../backtester/portfolio/financing.py) · [Session order](../backtester/execution/simulator.py) · [Tests](../tests/unit/test_financing.py)
 
+## Opening exposure checks in 0.22.0
+
+The engine checks maintenance after the opening events and before execution.
+The check uses current opening quotes and the last known marks for missing quotes.
+A breach stops new strategy orders. A new liquidation cannot use the price that triggered it at the open.
+An active liquidation continues across sessions. A recovery in the closing price does not cancel the halt.
+A split changes only the quantity still to execute. The historical fills keep their original units.
+After a reverse split, the contract step can leave a residual. Check `unliquidated` for this balance.
+
+## Financing through the launcher in 0.22.0
+
+Pass `financing=terms` and `price_basis="raw"` to the strategy constructor.
+Use direct orders or weight orders at the next open. An omitted event list means that the engine has no corporate actions.
+Supply the actual [corporate actions](corporate-actions.md) when they apply.
+The fast weight path rejects explicit financing. It has no borrow ledger.
+
+Check `financing_model` and `borrow_model` in the run metadata.
+The `funding_profile` shows whether a maintenance breach stopped trading.
+Check any remaining positions in `unliquidated`. A missing price can delay liquidation.
+
 ## Changelog
+
+- 2027-01-02 — Document financing through the launcher in the local candidate — ADR-431.
+
+- 2027-01-02 — Document opening exposure checks in the local candidate — ADR-431.
 
 - 2026-12-30 — Document ACT/365 charges in 0.20.0 — f80bf97.
 

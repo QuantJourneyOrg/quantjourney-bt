@@ -1,6 +1,6 @@
 Tags: backtester, local-data, csv
 Created: 2026-10-31
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -220,7 +220,7 @@ Dates are inclusive. Nontrading dates inside those bounds do not create extra ba
 
 CSV, Parquet, and DataFrame inputs require these flat columns: `date,symbol,open,high,low,close,adj_close,volume`.
 Each row describes one daily session for one USD equity.
-All price fields must use the same adjusted-price basis.
+For adjusted data, use the same adjustment for all price fields.
 `adj_close` must equal `close`, within floating-point round-off.
 Dates identify midnight UTC session dates. Symbols are normalized to uppercase.
 
@@ -328,9 +328,10 @@ Keep the input order for simultaneous instructions. The engine executes opening 
 Within an event, the existing order type priority applies first. Submission order breaks ties across all instruments.
 An order cannot use volume that an earlier fill consumed.
 
-Read `funding_profile` in the order result or run metadata. A direct order account has no default margin or gross leverage limit.
+Read `funding_profile` in the order result or run metadata. The 0.17.2 direct order account had no default margin or gross leverage limit.
+In 0.22.0 the `Backtester` default limits margin to account equity. See [order execution](order-execution.md).
 Set `PreTradeRisk(max_margin_utilization=1.0, max_gross_leverage=1.0, allow_short=False)` for a long-only limit on both measures.
-Margin depends on the instrument contract. The simulator does not charge interest on negative cash or stock loans.
+Margin depends on the instrument contract. The simulator charges debit interest and short fees only when you supply [financing terms](financing.md).
 
 Use `compute_advanced_turnover()` for trades. Use `compute_half_weight_change()` to include drift.
 The old `compute_turnover()` method returns half the absolute weight change and issues a deprecation warning.
@@ -409,7 +410,7 @@ Pass raw daily open, high, low and close prices directly to `ExecutionSimulator.
 Use unique midnight UTC dates. Set `equity_events=EquityEvents("raw", actions, membership)` on the simulator.
 Import `Action` and `EquityEvents` from `backtester.portfolio.corporate_actions`.
 Supply the complete event history. The simulator cannot detect adjusted input or missing events.
-Use one event per instrument per session. Its announcement must precede the session.
+Use at most one event of each kind per instrument per session. Its announcement must precede the session.
 Use Decimal values. Supply new units per old unit for a split. Fractional shares remain in the account.
 For a dividend, supply cash per share and a payment session. The prior position determines the claim.
 A short position creates a liability. The account value includes unpaid claims. Cash changes on payment.
@@ -433,7 +434,16 @@ These options apply only to the daily order simulator. They do not change weight
 - [Convert instrument quantities to exposure](contract-specifications.md)
 - [Choose a report frequency and save evidence](reporting.md)
 
+## Local raw prices in 0.22.0
+
+For a raw order account, set `price_basis="raw"`. Supply raw open, high, low and close values.
+The `adj_close` column remains mandatory. It can differ from `close` in this mode.
+The reference series uses `adj_close`. The order ledger uses raw prices and the declared events.
+Check `local_data.price_basis` in the output metadata. The loader cannot verify provider adjustments.
+
 ## Changelog
+
+- 2027-01-02 — Document local raw prices in the local candidate — ADR-431.
 
 - 2026-12-30 — Link the related engine examples — ADR-431.
 

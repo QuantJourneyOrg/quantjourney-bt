@@ -72,6 +72,8 @@ async def main() -> None:
         strategy_name="ExampleWeights15_CrossSectionalMomentum",
         strategy_type="Market Neutral",
         initial_capital=100_000,
+        cash_buffer=0.05,
+        allow_leverage=True,
         instruments=["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"],
         backtest_period={"start": "2000-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

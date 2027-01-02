@@ -42,8 +42,8 @@ class MonthlyCircuitBreaker(Backtester):
     """Monthly ETF trend with a drawdown circuit breaker."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        fast = self.instruments_data.get_feature("SMA_50_close")
-        slow = self.instruments_data.get_feature("SMA_200_close")
+        fast = self.instruments_data.get_feature("SMA_50_adj_close")
+        slow = self.instruments_data.get_feature("SMA_200_adj_close")
         valid = fast.notna() & slow.notna()
         return (fast > slow).astype(float).where(valid, 0.0)
 
@@ -59,6 +59,7 @@ async def main() -> None:
         strategy_name="ExampleWeights10_MonthlyCircuitBreaker",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "EFA", "EEM", "TLT", "IEF", "GLD", "DBC", "VNQ"],
         backtest_period={"start": "2007-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

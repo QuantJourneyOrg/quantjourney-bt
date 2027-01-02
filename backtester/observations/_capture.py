@@ -11,7 +11,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Iterable, Mapping
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from http.client import HTTPException
 from pathlib import Path
@@ -171,6 +171,32 @@ def fetch_json(
             raise RuntimeError(f"{provider} request deferred. Respect the provider retry interval.")
         sleep(max(2**attempt, int(delay or 0)))
     raise RuntimeError("Retries exhausted")
+
+
+def _caps(symbol: str, weekly: list[Row], prices: list[Row]) -> list[Row]:
+    """Use only the last positive observation strictly before the decision."""
+    observations = {date.fromisoformat(r["date"]): r["value"] for r in weekly}
+    if len(observations) != len(weekly):
+        raise ValueError(f"Provider: duplicate market cap observation for {symbol}")
+    caps = []
+    for bar in prices:
+        day = date.fromisoformat(bar["date"])
+        for lag in range(1, 11):
+            stamp = day - timedelta(days=lag)
+            if stamp in observations:
+                value = observations[stamp]
+                if value is not None and Decimal(str(value)) > 0:
+                    caps.append(
+                        dict(
+                            symbol=symbol,
+                            date=day.isoformat(),
+                            market_cap=value,
+                            observation_date=stamp.isoformat(),
+                            age_days=lag,
+                        )
+                    )
+                break
+    return caps
 
 
 def save_snapshot(

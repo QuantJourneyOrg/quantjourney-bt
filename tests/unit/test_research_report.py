@@ -62,14 +62,16 @@ def test_full_report_is_reproducible(tmp_path):
     result = account()
     before = result._nav().copy()
     config = dict(
-        seed=7, permutations=10, holdout_start="2020-11-02", thresholds={"max_drawdown": -1}
+        seed=7, permutations=10, holdout_start="2020-11-02", thresholds={"max_drawdown_floor": -1}
     )
     report = asyncio.run(result.research(config=config))
     report.export_json(tmp_path / "report.json")
     data = json.loads((tmp_path / "report.json").read_text())
-    assert data["performance"]["observations"] == len(before) - 1
+    assert data["performance"]["observations"] == len(before.loc[:"2020-10-31"]) - 1
+    reserved = asyncio.run(result.research(config=config)).data
+    assert reserved == report.data
     assert data["holdout"]["independence"] == "Not verified"
-    assert data["validation_checks"]["max_drawdown"]["passed"]
+    assert data["validation_checks"]["max_drawdown_floor"]["passed"]
     assert data["capacity"]["measured_trades"] > 0
     assert data["capacity"]["half_volume_peak"] == 2 * data["capacity"]["peak_participation"]
     assert len(data["execution_stress"]) == 6
@@ -77,6 +79,11 @@ def test_full_report_is_reproducible(tmp_path):
     assert (
         data["permutation_tests"]
         == asyncio.run(result.research(config=config)).data["permutation_tests"]
+    )
+    revealed = result.reveal_holdout()
+    assert (
+        data["performance"]["observations"] + revealed.data["performance"]["observations"]
+        == len(before) - 1
     )
     pd.testing.assert_series_equal(before, result._nav())
 

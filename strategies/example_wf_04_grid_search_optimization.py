@@ -49,8 +49,8 @@ class SMACrossoverTunable(Backtester):
     """SMA crossover whose windows are read from instance attributes."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        fast = self.instruments_data.get_feature(f"SMA_{self._fast}_close")
-        slow = self.instruments_data.get_feature(f"SMA_{self._slow}_close")
+        fast = self.instruments_data.get_feature(f"SMA_{self._fast}_adj_close")
+        slow = self.instruments_data.get_feature(f"SMA_{self._slow}_adj_close")
         valid = fast.notna() & slow.notna()
         return (fast > slow).astype(float).where(valid, 0.0)
 
@@ -65,6 +65,7 @@ def _build(fast: int, slow: int) -> SMACrossoverTunable:
         **_credentials(),
         strategy_name=f"SMA_{fast}_{slow}",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"],
         backtest_period={"start": "2000-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

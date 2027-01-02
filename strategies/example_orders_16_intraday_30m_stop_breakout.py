@@ -115,6 +115,7 @@ async def main() -> None:
         strategy_name="ExampleOrders16_IntradayStopBreakout30m",
         strategy_type="Intraday Breakout",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2026-05-16", "end": "2026-07-11"},
         granularity="30m",

@@ -1,6 +1,6 @@
 Tags: backtester, combinatorial-validation
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -101,7 +101,15 @@ Fixed return series cannot diagnose leakage during an earlier fit.
 
 [Implementation](../backtester/walkforward/folds/cpcv.py) · [Regression cases](../tests/unit/test_research_audit.py)
 
+## Calendar frequency in 0.22.0
+
+Set `periods_per_year` in `CPCVFoldScheme.select` to the number of return periods in a year.
+The value must be a positive integer. The default is 252.
+The selector divides the annual risk-free rate by this value before it ranks the trials.
+
 ## Changelog
+
+- 2027-01-02 — Document calendar frequency in the local candidate — ADR-431.
 
 - 2026-12-30 — Document CPCV split selection and path reconstruction in 0.18.0 — ff3841f.
 

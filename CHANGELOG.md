@@ -1,5 +1,40 @@
 # QuantJourney Backtester Changelog
 
+## 0.22.0 - 2027-01-02
+
+- Identify the benchmark price basis on local charts.
+- Connect both order routes to the equity event and financing ledgers. Include unpaid claims in pre-trade account value.
+- Keep protective orders active through partial fills. Check maintenance at the open and close.
+- Verify trial calendars. Evaluate warm starts again and reserve the holdout before all research calculations.
+- Exclude synthetic overlap from inference. A failed permutation makes its p-value unavailable.
+
+- Separate futures settlement from exposure. Use the actual source column for indicator names.
+- Check the inputs to a next-open comparison. Report the residual after a split during liquidation.
+
+### Migration
+
+The default limit for `max_stale_exposure` is zero. Supply exchange dates in `expected_sessions`.
+The ledger keeps unverified accounts. Headline metrics exclude them.
+Check `missing_execution_prices` separately. The account ends at the first nonpositive closing NAV.
+
+The `Backtester` default fee is one basis point in all three modes. For a zero-cost comparison, set `cost_profile="zero"`.
+Orders limit margin to equity. Set `allow_unlimited_margin=True` to permit an uncapped account.
+Check the weight multiplier `gross_scaler`. Set `allow_leverage=True` for fast short or leveraged targets with free financing.
+Use names such as `SMA_50_adj_close` in the indicator table. The legacy feature lookup issues a deprecation warning.
+Use exposure and margin fields for futures. Settlement moves gains and losses into cash.
+
+For raw equity orders, pass `equity_events`, `financing`, `price_basis="raw"` and `fill_at="open"` to the constructor.
+Set `cash_buffer` explicitly for weight targets. Reconcile unpaid claims before you compare buying power.
+Split, dividend and delisting events can share one date. Use one event of each kind per symbol.
+
+Use the [migration guide](_docs/migration.md). Specify contract terms for unregistered instruments.
+Margin limits now reserve pending orders. Partial fills count toward expiry.
+A good-till-cancelled limit can retry after a failed fill check. Use distinct order IDs.
+Use an explicit seed for random allocations. Replace the drawdown threshold with a nonpositive `max_drawdown_floor`.
+Use `reveal_holdout()` once on the same completed account. Supply `expected_sessions` to standalone optimizers for exchange holidays.
+Use `walk_forward_top_k_rank_failure_rate` in place of `pbo`.
+FMP capitalization requires a dated observation from an earlier day.
+
 ## 0.21.1 - 2027-01-02
 
 - Prevent a rebalance from moving unavailable allocations into other positions.

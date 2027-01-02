@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from backtester.execution.commission import FixedBpsCommission
-from backtester.execution.contract_spec import get_contract_spec
+from backtester.execution.contract_spec import ContractSpec
 from backtester.execution.fill_engine import FillEngine
 from backtester.execution.simulator import ExecutionSimulator, TargetWeightOrderExecutor
 from backtester.execution.slippage import FixedBpsSlippage, MarketImpactSlippage
@@ -44,6 +44,8 @@ class Impact:
         self.sigma = sigma * vol
         self.bps = bps
         self.instrument = ""
+
+    aggregate_impact = True
 
     def inputs(self, day: Any, instrument: str) -> tuple[float, float]:
         a, s = self.adv.at[day, instrument], self.sigma.at[day, instrument]
@@ -132,7 +134,7 @@ def simulate(
         commission=FixedBpsCommission(bps=study.commission_bps * multiplier),
     )
     book = PortfolioLedger(
-        initial_cash=float(capital), instruments=symbols, contract_spec_resolver=get_contract_spec
+        initial_cash=float(capital), instruments=symbols, contract_spec_resolver=ContractSpec.equity
     )
     sim = ExecutionSimulator(
         fill_engine=engine, ledger=book, pre_trade_risk=PreTradeRisk(max_margin_utilization=1.0)

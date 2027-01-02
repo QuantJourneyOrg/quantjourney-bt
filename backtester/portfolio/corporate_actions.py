@@ -67,9 +67,10 @@ class ActionBook:
         self.blocked: set[str] = set()
         self.history: list[dict[str, Any]] = []
         seen = set()
-        for event in sorted(config.actions, key=lambda e: e.session):
+        sequence = {"split": 0, "dividend": 1, "delist": 2}
+        for event in sorted(config.actions, key=lambda e: (e.session, sequence.get(e.kind, 3))):
             day = event.session
-            key = (day, event.symbol)
+            key = (day, event.symbol, event.kind)
             if (
                 event.symbol not in symbols
                 or day not in dates

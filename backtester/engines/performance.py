@@ -176,11 +176,23 @@ class StrategyPerformanceAnalysis:
             pass
 
         results = self._compute_public_metric_results()
+        valuation = getattr(self.portfolio_data, "stale_mark_exposure", {})
+        if valuation.get("blocked"):
+            results = {
+                "stale_mark_exposure": valuation,
+                "diagnostics": {"status": "unverified", "performance": results},
+            }
+        else:
+            results["stale_mark_exposure"] = valuation
         self._performance_results = results
         self._write_json("summary.json", results)
         self._write_metrics_csv(results)
 
-        report_text = self._create_public_report_table(results)
+        report_text = (
+            "Unverified metrics. " + str(valuation["reason"])
+            if valuation.get("blocked")
+            else self._create_public_report_table(results)
+        )
         if self.config.save_text_reports:
             report_path = self.save_folder / "performance_report.txt"
             report_path.write_text(report_text, encoding="utf-8")

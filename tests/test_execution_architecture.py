@@ -335,6 +335,7 @@ def test_backtester_preserves_zero_future_mark_through_gap() -> None:
     }
     spec = ContractSpec.future("CL", multiplier=1_000.0, margin=5_000.0)
     strategy = BuyOnce(
+        cost_profile="zero",
         api_key="test",
         instruments=["CL"],
         backtest_period={"start": "2020-04-17", "end": "2020-04-24"},

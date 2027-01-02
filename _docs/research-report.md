@@ -27,7 +27,7 @@ print(report.data["unavailable"])
 ```
 
 The example fixes the random seed for repeatable comparisons.
-The default seed is zero. The other two values are the defaults.
+The permutation test uses zero if you omit the seed. Random assignments require a seed.
 Changing the seed changes the random tests. Record it before you inspect results.
 An existing call that ignores the return value still runs the strategy.
 A data retrieval failure can return `None`. A later execution invalidates the first result.
@@ -57,7 +57,9 @@ Separate tests multiply the original cost rate by two, three and five. A zero ra
 
 For `next_open`, supply a second completed weight account that uses `weight_execution="orders"`.
 Use identical signals, parameters, capital, instruments, prices and dates. Check the fill settings yourself.
-The engine checks opening fills, matching targets, open prices and adjusted closes.
+The engine checks opening fills, matching targets, opening prices, closes and adjusted closes.
+It checks the price basis, weight buffer, cash yield, financing and equity events.
+A mismatch stops the comparison. Check `metadata.price_basis` and `metadata.cost_profile` before you compare separate reports.
 The order account can also differ because of rounding and fill rules.
 
 Capacity shows the largest implied trade quantity divided by mean volume over the previous 20 sessions.
@@ -87,14 +89,16 @@ It excludes the last five sessions from the ranking. The next year uses the sele
 A short history can produce no test windows. The comparison excludes switching costs between paths.
 
 Set `holdout_start` before model development. Selection and permutation tests use only earlier dates.
-The report shows the reserved period separately. It cannot verify when you first inspected those dates.
-Full-period performance and threshold checks still include the reserved period.
+The report identifies the start date. It cannot verify when you first inspected those dates.
+The engine checks reserved account values at reveal. Invalid reserved values prevent the reveal.
+The session index must be valid for the complete run.
+All research measurements and threshold checks stop before the reserved period.
 The Monte Carlo permutation test compares the weight and return relationship with randomized samples.
 It uses gross returns without ledger costs. It cannot detect errors in the sources of the signals.
 
 ## Read the decision evidence
 
-Use `thresholds` to set minimum values for `sharpe`, `cagr` and `max_drawdown`.
+Use `thresholds` to set minimum values for `sharpe`, `cagr` and `max_drawdown_floor`.
 For example, a minimum drawdown of -0.20 permits a loss of up to 20 percent.
 A missing measurement cannot pass. The report does not publish or approve a strategy.
 Compare the SHA-256 fingerprints of account values and replay prices before you compare reports.
@@ -106,7 +110,42 @@ The report records risk diagnostics and limit violations.
 Calendar growth requires 20 sessions.
 Check the [migration guide](migration.md) before comparing versions.
 
+## Reserved period in 0.22.0
+
+Set `holdout_start` in the first research call. The report uses only earlier sessions.
+The limit applies to performance, benchmark, crises, stress, capacity, alternative portfolios and thresholds.
+A missing benchmark session makes the comparison unavailable. The other results remain available.
+An uncovered trade prevents a capacity pass. A peak that excludes such a trade is a partial measurement.
+A random assignment test needs an explicit seed. The report stores the result of each assignment.
+
+```python
+report = await result.research(config={"holdout_start": cutoff, "seed": 42})
+reserved = result.reveal_holdout()
+```
+
+The first report fixes the comparison. The reveal checks the account and returns only the reserved performance.
+The last research valuation supplies the opening value for the reserved period.
+The guard applies to this completed account in memory. It cannot certify independent use across separate runs.
+
+## Valuation limits in 0.22.0
+
+Read `metadata.max_stale_exposure` and `stale_mark_exposure` before you use `performance`.
+A missing price in an earlier session can block the result even if the last close is available.
+When the check fails, `performance` is null. Use `diagnostics.performance` only to investigate the run.
+The status is `unverified`. A threshold check cannot pass on this result.
+The full account keeps the positions, cash, position values and dates.
+An insolvent account has a separate liquidation record. Its terminal loss remains in the ledger.
+A loss in the reserved period appears only on disclosure.
+For a weight account, check `initial_cash_sessions` and `units` before you compare executions.
+The initial count ends on the first date with a position. It includes all sessions for a cash-only account.
+The report checks [valuation](data-validation.md) separately for research and the reserved period.
+The replay check requires complete prices. A report can omit this check when quotes are missing.
+
 ## Changelog
+
+- 2027-01-02 — Document valuation limits in the local candidate — ADR-431.
+
+- 2027-01-02 — Document reserved period in the local candidate — ADR-431.
 
 - 2027-01-02 — Document the calculation and its limits — ADR-431.
 

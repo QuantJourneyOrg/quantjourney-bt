@@ -43,7 +43,7 @@ class SignalChangeDefensiveRotation(Backtester):
 
     def _compute_signals(self) -> pd.DataFrame:
         close = self.instruments_data.get_feature("adj_close")
-        sma_200 = self.instruments_data.get_feature("SMA_200_close")
+        sma_200 = self.instruments_data.get_feature("SMA_200_adj_close")
         signals = pd.DataFrame(0.0, index=close.index, columns=close.columns)
 
         risk_on = close["SPY"] > sma_200["SPY"]
@@ -67,6 +67,7 @@ async def main() -> None:
         strategy_name="ExampleWeights06_SignalChangeDefensive",
         strategy_type="Risk On / Risk Off",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "EFA", "EEM", "TLT", "IEF", "GLD", "DBC", "VNQ"],
         backtest_period={"start": "2007-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

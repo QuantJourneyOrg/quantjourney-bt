@@ -77,6 +77,8 @@ async def main() -> None:
         strategy_name="ExampleWeights25_ContinuousFuturesTrend",
         strategy_type="Long / Short Futures Proxy",
         initial_capital=1_000_000,
+        cash_buffer=0.05,
+        allow_leverage=True,
         instruments=["MES=F", "MNQ=F", "ZN=F", "CL=F", "GC=F", "ZC=F"],
         backtest_period={"start": "2019-05-06", "end": "2026-01-01"},
         benchmark_symbol="SPY",

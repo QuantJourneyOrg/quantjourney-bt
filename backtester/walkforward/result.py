@@ -14,6 +14,7 @@ Licensed under the Apache License 2.0.
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -157,17 +158,22 @@ class WalkForwardResult:
     @property
     def pbo(self) -> float | None:
         """Deprecated 0.12.x alias; this value is not canonical CSCV PBO."""
-        return self.walk_forward_top_k_rank_failure_rate
+        warnings.warn(
+            "Use walk_forward_top_k_rank_failure_rate. This is not CSCV PBO.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return None
 
     @property
     def pbo_available(self) -> bool:
         """Deprecated compatibility alias for ``rank_stability_available``."""
-        return self.rank_stability_available
+        return False
 
     @property
     def pbo_reason(self) -> str | None:
         """Deprecated compatibility alias for ``rank_stability_reason``."""
-        return self.rank_stability_reason
+        return "Top-K rank stability is not CSCV PBO"
 
     @property
     def fold_boundaries(self) -> pd.DataFrame:
@@ -256,6 +262,9 @@ class WalkForwardResult:
     def summary(self) -> str:
         """Rich-ready summary string for console output."""
 
+        def percentage(value: float) -> str:
+            return f"{value:>7.1%}" if math.isfinite(value) else "    n/a"
+
         def score(v: float) -> str:
             return f"{v:.2f}" if math.isfinite(v) else "n/a"
 
@@ -328,10 +337,12 @@ class WalkForwardResult:
             ci_str = f" [5%: {self.sharpe_ci_5pct:.2f}, 95%: {self.sharpe_ci_95pct:.2f}]"
         lines.append(f"  {sr_label} {score(self.oos_sharpe)}{ci_str}")
         lines.append(
-            f"  {cagr_label}  {self.oos_cagr:>7.1%}    Overfit Ratio: {score(self.overfit_ratio)}"
+            f"  {cagr_label}  {percentage(self.oos_cagr)}    Overfit Ratio: "
+            f"{score(self.overfit_ratio)}"
         )
         lines.append(
-            f"  {dd_label}  {self.oos_max_dd:>7.1%}    Efficiency:    {self.efficiency:.2f}"
+            f"  {dd_label}  {percentage(self.oos_max_dd)}    Efficiency:    "
+            f"{score(self.efficiency)}"
         )
         decay = f"{self.sharpe_decay:+.3f}/fold" if math.isfinite(self.sharpe_decay) else "n/a"
         lines.append(f"  Sharpe Decay:         {decay}")

@@ -23,6 +23,8 @@ from backtester.portfolio.rebalance import RebalancePolicy
 def quarter_ends(model: FundamentalBacktester) -> pd.DatetimeIndex:
     """Map the last supplied session to the first session of the next quarter."""
     dates = model.universe.dates
+    if hasattr(model, "decision_date"):
+        return dates[dates == model.decision_date]
     boundary = (dates[:-1].quarter != dates[1:].quarter) | (dates[:-1].year != dates[1:].year)
     decisions = dates[:-1][boundary]
     if decisions.empty:
@@ -44,7 +46,11 @@ def eligible(panel: dict[str, pd.DataFrame], fields: tuple[str, ...]) -> pd.Data
 
 def hold_targets(model: FundamentalBacktester) -> pd.DataFrame:
     """Carry selected positions between decisions. Never fill statement values."""
-    if not model.scores.notna().any().any() and model._fundamental_data.source != "empty":
+    if (
+        not hasattr(model, "decision_date")
+        and not model.scores.notna().any().any()
+        and model._fundamental_data.source != "empty"
+    ):
         raise ValueError(
             f"{model._fundamental_data.source}: no eligible observations for "
             f"{model.required_fields}. Check history, dates and data coverage."
@@ -66,7 +72,7 @@ def read_archive(path: Path) -> FundamentalData:
     if caps_file.exists():
         records = pd.read_csv(caps_file, dtype=str)
         lineage = {"age_days", "observation_date"}
-        if str(frame["source"].iloc[0]).startswith("EODHD") or lineage.intersection(
+        if str(frame["source"].iloc[0]).startswith(("EODHD", "FMP")) or lineage.intersection(
             records.columns
         ):
             if not lineage.issubset(records.columns):
@@ -83,6 +89,10 @@ def read_archive(path: Path) -> FundamentalData:
         frame, source=frame["source"].iloc[0], synthetic=flags == {"true"}, market_cap=cap
     )
     if cap is not None:
+        if "observation_date" in records:
+            archive.observation_date = records[["date", "symbol", "observation_date"]].to_dict(
+                "records"
+            )
         archive.digest = hashlib.sha256(
             archive.digest.encode() + records.to_csv(index=False).encode()
         ).hexdigest()

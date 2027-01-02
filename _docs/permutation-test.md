@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, validation, permutation-test
 Created: 2026-12-05
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -62,7 +62,7 @@ net[t]  = sum_i held[t,i] * r[t,i] - cost_bps * 1e-4 * turnover[t]
 sharpe        = mean(net - rf) / std(net - rf, ddof=1)    per period; NaN only when the std is exactly 0
 total_return  = prod(1 + net) - 1
 profit_factor = sum of gains / sum of losses           +inf with gains and no losses; NaN with neither
-p = (1 + count(null >= observed)) / (count(non-NaN null) + 1)
+p = (1 + count(null >= observed)) / (n_permutations + 1)
 z = (observed - mean(finite null)) / std(finite null, ddof=1)
 ```
 
@@ -80,7 +80,7 @@ z = (observed - mean(finite null)) / std(finite null, ddof=1)
      instruments have a finite return with one order, and rebuilds each instrument from its first price. With the
      same `seed` and `n_permutations`, `run_bars` and `run_training` use the same permuted markets.
 3. The runner calculates the p-value `p` and the z-score `z`. The p-value is right-tailed: a higher score is better.
-   It removes `NaN` scores with a warning; `+inf` and `-inf` scores stay in `p`. The p-value is never zero, and its
+   An undefined score blocks the test. Infinite scores keep their rank. A valid p-value is positive. Its
    resolution is about 1 / `n_permutations`. The verdict starts with "strong evidence" below 0.01, "evidence" below
    0.05 and "weak evidence — borderline" below 0.10; otherwise it is "consistent with luck (p >= 0.10)".
 
@@ -123,8 +123,8 @@ Errors:
 
 - `observed`: the real score; per period for `sharpe`. `observed_annualized` is `observed * sqrt(periods_per_year)`
   for `sharpe` in `run`, `run_portfolio` and `run_bars`, and `None` in other cases.
-- `p_value`, `z_score` and the property `verdict`: `NaN` and "p-value unavailable" when the real score or all
-  permutation scores are `NaN`. `z_score` is also `NaN` when the real score is infinite, when there are fewer than 2
+- `p_value` is `None` if the real score or any permutation score is undefined. The verdict reports the reason.
+  The z-score is unavailable in this case. `z_score` is also `NaN` when the real score is infinite, when there are fewer than 2
   finite scores, or when their std is exactly 0.
 - `null_distribution`: all `n_permutations` scores in run order, `NaN` included. `n_null_finite` counts the finite
   scores only. `null_quantiles()` gives `q01`, `q05`, `q25`, `q50`, `q75`, `q95` and `q99` of the finite scores,
@@ -184,7 +184,16 @@ Errors:
   `python -m pytest -q tests/test_mcpt.py tests/test_permutation.py`.
 - [Permutation test guide](../docs/permutation-test.md): results on real data are in "Sandbox results".
 
+## Null distribution checks in 0.22.0
+
+The signal timing test scores all paths on the same dates with complete instrument returns.
+The warnings give the count of excluded dates and the count at the start of the history.
+If one permutation has an undefined score, the result has no p-value.
+Inspect the warnings and the stored null distribution before using the test.
+
 ## Changelog
+
+- 2027-01-02 — Document null distribution checks in the local candidate — ADR-431.
 
 - 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 

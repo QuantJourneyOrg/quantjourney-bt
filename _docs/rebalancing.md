@@ -47,7 +47,20 @@ The engine cannot increase a target to replace a missing quote.
 It charges frozen positions against gross and margin limits first.
 Check the counts for target, actual and untradeable limit violations.
 
+## Weight scaling in 0.22.0
+
+Set `cash_buffer` in the constructor. The default is 0.05. A dated series uses only the last available setting.
+The engine multiplies each weight target by `gross_scaler`, which equals one minus the buffer.
+This scales the target. It cannot guarantee a final cash balance after price changes, costs or partial fills.
+Direct orders supply their own quantities.
+
+For a short or leveraged fast target, set `allow_leverage=True` explicitly.
+The engine warns that the fast account has no interest or stock loan costs.
+Use a [financed order account](financing.md) to measure these costs.
+
 ## Changelog
+
+- 2027-01-02 — Document weight scaling in the local candidate — ADR-431.
 
 - 2027-01-02 — Document the calculation and its limits — ADR-431.
 

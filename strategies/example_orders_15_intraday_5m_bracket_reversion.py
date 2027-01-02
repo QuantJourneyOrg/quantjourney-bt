@@ -57,7 +57,7 @@ class IntradayBracketReversion5m(Backtester):
         self._has_bracket = {}
 
     def _compute_orders(self, date, bars, current_positions, nav) -> None:
-        rsi = self.instruments_data.get_feature("RSI_14_close")
+        rsi = self.instruments_data.get_feature("RSI_14_adj_close")
         if date not in rsi.index:
             return
 
@@ -97,6 +97,7 @@ async def main() -> None:
         strategy_name="ExampleOrders15_IntradayBracketReversion5m",
         strategy_type="Intraday Mean Reversion",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2026-06-10", "end": "2026-07-11"},
         granularity="5m",

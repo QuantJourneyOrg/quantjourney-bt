@@ -49,8 +49,8 @@ class SignalChangeRotationOrders(Backtester):
         self._prev_signal = {}
 
     def _compute_orders(self, date, bars, current_positions, nav) -> None:
-        fast = self.instruments_data.get_feature("SMA_20_close")
-        slow = self.instruments_data.get_feature("SMA_50_close")
+        fast = self.instruments_data.get_feature("SMA_20_adj_close")
+        slow = self.instruments_data.get_feature("SMA_50_adj_close")
         if date not in fast.index:
             return
 
@@ -82,6 +82,7 @@ async def main() -> None:
         strategy_name="ExampleOrders18_SignalChangeRotationOrders",
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["SPY", "QQQ", "IWM"],
         backtest_period={"start": "2001-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

@@ -159,7 +159,9 @@ def test_fill_callback_cannot_reuse_a_cancelled_slot():
     def replace_order(fill, amount):
         if fill.instrument == "A":
             assert engine.cancel("shared")
-            engine.submit(Order("B", OrderSide.BUY, 2.0, order_id="shared"))
+            with pytest.raises(ValueError, match="Duplicate order_id"):
+                engine.submit(Order("B", OrderSide.BUY, 2.0, order_id="shared"))
+            engine.submit(Order("B", OrderSide.BUY, 2.0, order_id="replacement"))
 
     result = sim.run(
         close=bars,
@@ -233,7 +235,8 @@ def test_constant_test_window_keeps_account_dates(tmp_path):
     result = WalkForwardEngine(WalkForwardConfig(), risk_free_rate=0.02)._aggregate([fr])
     assert result.oos_returns.index.equals(dates[5:])
     assert math.isnan(result.oos_sharpe) and math.isnan(result.overfit_ratio)
-    assert result.oos_cagr == 0 and result.oos_nav.iloc[-1] == 1
+    assert math.isnan(result.oos_cagr) and result.oos_nav.iloc[-1] == 1
+    assert (1 + result.oos_returns).prod() - 1 == 0
     data = result.to_dict()
     assert data["oos_sharpe"] is None and data["folds"][0]["oos_sharpe"] is None
     json.dumps(data, allow_nan=False)

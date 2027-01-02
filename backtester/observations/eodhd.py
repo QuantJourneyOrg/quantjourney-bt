@@ -27,6 +27,9 @@ from backtester.observations._capture import (
     selected,
 )
 from backtester.observations._capture import (
+    _caps as lagged_caps,
+)
+from backtester.observations._capture import (
     available_fields as available_fields,
 )
 
@@ -166,28 +169,7 @@ def _caps(symbol: str, weekly: Any, prices: list[Row]) -> list[Row]:
         weekly = list(weekly.values())
     if not isinstance(weekly, list) or not weekly:
         raise ValueError(f"EODHD: no historical market cap for {symbol}. Check plan and coverage.")
-    observations = {date.fromisoformat(r["date"]): r["value"] for r in weekly}
-    if len(observations) != len(weekly):
-        raise ValueError(f"EODHD: duplicate market cap observation for {symbol}")
-    caps = []
-    for bar in prices:
-        day = date.fromisoformat(bar["date"])
-        for lag in range(1, 11):
-            stamp = day - timedelta(days=lag)
-            if stamp in observations:
-                value = observations[stamp]
-                if value is not None and Decimal(str(value)) > 0:
-                    caps.append(
-                        dict(
-                            symbol=symbol,
-                            date=day.isoformat(),
-                            market_cap=value,
-                            observation_date=stamp.isoformat(),
-                            age_days=lag,
-                        )
-                    )
-                break
-    return caps
+    return lagged_caps(symbol, weekly, prices)
 
 
 def capture_eodhd(

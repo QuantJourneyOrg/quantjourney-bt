@@ -59,8 +59,8 @@ class SMATrendForWF(Backtester):
     """SMA(50/200) long/cash trend, used as the walk-forward subject."""
 
     def _compute_signals(self) -> pd.DataFrame:
-        fast = self.instruments_data.get_feature("SMA_50_close")
-        slow = self.instruments_data.get_feature("SMA_200_close")
+        fast = self.instruments_data.get_feature("SMA_50_adj_close")
+        slow = self.instruments_data.get_feature("SMA_200_adj_close")
         valid = fast.notna() & slow.notna()
         return (fast > slow).astype(float).where(valid, 0.0)
 
@@ -81,6 +81,7 @@ def _build_strategy(
         strategy_name=strategy_name,
         strategy_type="Long / Cash",
         initial_capital=100_000,
+        cash_buffer=0.05,
         instruments=["XLB", "XLE", "XLF", "XLI", "XLK", "XLP", "XLU", "XLV", "XLY"],
         backtest_period=backtest_period or {"start": "2000-01-03", "end": "2026-01-01"},
         benchmark_symbol="SPY",

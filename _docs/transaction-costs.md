@@ -8,7 +8,8 @@ Repos: quantjourney-bt
 
 A basis point (bp) is 0.0001 of the reference value.
 [Slippage](../backtester/execution/slippage.py) changes the execution price. Commission reduces account cash.
-The default fill engine uses zero commission and no slippage. Set both explicitly for a cost study.
+The low-level `FillEngine` uses zero commission and no slippage when you construct it directly.
+The `Backtester` constructor supplies its own fee settings. Check the effective fee in the run metadata.
 
 ## Choose a commission
 
@@ -40,7 +41,29 @@ The [weight cost model](../backtester/portfolio/weight_cost.py) uses implied tra
 
 [Implementation](../backtester/execution/commission.py) · [Related checks](../tests/test_execution_architecture.py)
 
+## Cost input checks in 0.22.0
+
+A negative or nonfinite fee or slippage parameter fails at construction.
+Tier thresholds must increase. A final infinite quantity threshold is valid.
+The market impact model requires positive average daily volume.
+
+## Cost settings in 0.22.0
+
+The `Backtester` default is one basis point of traded value for each purchase or sale.
+The same rate applies to fast weights, weight orders and direct orders.
+Order accounts use the fill notional. Fast weights use implied trades.
+One rate cannot remove differences in timing, rounding or rejected orders.
+
+Set `cost_profile="zero"` for a comparison without fees or slippage.
+A conflicting fixed fee or slippage model causes an error.
+For a different schedule, supply the weight cost model or the order commission scheme.
+Check `cost_profile` and `bps`. A custom model can have no single rate.
+
 ## Changelog
+
+- 2027-01-02 — Document cost settings in the local candidate — ADR-431.
+
+- 2027-01-02 — Document cost input checks in the local candidate — ADR-431.
 
 - 2027-01-02 — Specify minimum fees and the final tier — ADR-431.
 
