@@ -286,7 +286,16 @@ class RebalanceEngine:
         periods_per_year: int = 252,
         cash_yield_annual: Decimal = Decimal(0),
         warn_unsupported: bool = True,
+        max_position_size: float | None = None,
+        max_gross_leverage: float | None = None,
+        max_margin_utilization: float | None = None,
+        margin_rates: pd.DataFrame | None = None,
     ):
+        self._limits = (max_position_size, max_gross_leverage, max_margin_utilization)
+        if any(x is not None and (x < 0 or not np.isfinite(x)) for x in self._limits):
+            raise ValueError("Invalid rebalance limits")
+        self._rates = margin_rates
+        self._violations: dict[str, int] = {}
         self.cash_yield_annual = cash_yield_annual
         self.policy = policy
         self.periods_per_year = max(int(periods_per_year), 1)
@@ -366,6 +375,46 @@ class RebalanceEngine:
         self.portfolio_returns = portfolio_returns
         self.relative_nav = (1.0 + portfolio_returns).cumprod()
 
+    def _limit_trades(
+        self, target: np.ndarray, desired: np.ndarray, available: np.ndarray, bar: int
+    ) -> np.ndarray:
+        """Charge frozen positions first. Apply gross and margin caps to tradable risk."""
+        cap, gross, margin = self._limits
+        if cap is None and gross is None and margin is None:
+            return desired
+        rates = (
+            np.ones_like(desired)
+            if self._rates is None
+            else self._rates.iloc[bar].to_numpy(dtype=float)
+        )
+
+        def breaches(values: np.ndarray) -> bool:
+            sizes = np.abs(values)
+            return bool(
+                (cap is not None and np.any(sizes > cap + 1e-12))
+                or (gross is not None and sizes.sum() > gross + 1e-12)
+                or (margin is not None and sizes @ rates > margin + 1e-12)
+            )
+
+        corrected = desired.copy()
+        if cap is not None:
+            corrected[available] = np.clip(corrected[available], -cap, cap)
+        for limit, charge in ((gross, np.ones_like(rates)), (margin, rates)):
+            if limit is None:
+                continue
+            used = np.abs(corrected) * charge
+            remaining = max(0.0, limit - used[~available].sum())
+            demand = used[available].sum()
+            if demand > remaining:
+                corrected[available] *= remaining / demand
+        for key, values in (
+            ("target_limit_violation", target),
+            ("actual_limit_violation", corrected),
+            ("untradeable_limit_violation", np.where(available, 0.0, corrected)),
+        ):
+            self._violations[key] = self._violations.get(key, 0) + int(breaches(values))
+        return corrected
+
     def _run_vectorized(
         self,
         target_weights: pd.DataFrame,
@@ -416,8 +465,14 @@ class RebalanceEngine:
 
             # Snap to feasible target on rebalance day (held from the close
             # onward). Unavailable assets keep their carried weight.
-            w0 = self._rebalance_with_frozen_unavailable(target_w[start], carry_w, available[start])
+            marked = (
+                self._drift_with_cash(carry_w, ret[start])
+                if not available[start].all()
+                else carry_w
+            )
+            w0 = self._rebalance_with_frozen_unavailable(target_w[start], marked, available[start])
             return_w[start] = self._clean_vector(carry_w)
+            w0 = self._limit_trades(target_w[start], w0, available[start], start)
             actual_w[start] = w0
 
             if end - start <= 1:
@@ -471,6 +526,7 @@ class RebalanceEngine:
             "fast_path": True,
         }
 
+        self.stats.update(self._violations)
         return actual_weights, rebal_flags
 
     @staticmethod
@@ -564,31 +620,22 @@ class RebalanceEngine:
         if not traded_mask.any():
             return new_w
 
-        target_traded = target_w[traded_mask]
-        target_total = target_w.sum()
-        kept_total = new_w[keep_mask].sum()
-        target_gross = np.abs(target_w).sum()
-        kept_gross = np.abs(new_w[keep_mask]).sum()
-        traded_gross = np.abs(target_traded).sum()
-        # Gross budget the traded sleeve may occupy — never lever the book
-        # beyond the target's own gross exposure.
-        max_gross = max(target_gross - kept_gross, 0.0)
-        if abs(target_total) > 1e-12 and abs(target_traded.sum()) > 1e-12:
-            # Net-preserving scale keeps the book fully deployed to target_total.
-            # Clamp at 0 so a kept sleeve above target_total cannot flip the
-            # traded targets' sign (long → short).
-            scale = max((target_total - kept_total) / target_traded.sum(), 0.0)
-            # Gross cap: for a near-market-neutral traded sleeve, target_traded
-            # nets ≈ 0 while its members are large, so the net scale can blow
-            # gross up without bound. Cap the scale so the traded sleeve never
-            # exceeds its gross budget. No-op for long-only books (net == gross).
-            if traded_gross > 1e-12 and scale * traded_gross > max_gross + 1e-12:
-                scale = max_gross / traded_gross
-            new_w[traded_mask] = target_traded * scale
-            return new_w
-
-        if traded_gross > 1e-12:
-            new_w[traded_mask] = target_traded * (max_gross / traded_gross)
+        # Keep each tradable target as an upper bound. Never transfer an
+        # unavailable long or short budget to another name.
+        desired = target_w[traded_mask]
+        proposed = new_w[traded_mask]
+        bounded = np.sign(desired) * np.minimum(
+            np.abs(desired), np.maximum(0.0, np.sign(desired) * proposed)
+        )
+        kept = new_w[keep_mask]
+        gross_room = max(0.0, np.abs(target_w).sum() - np.abs(kept).sum())
+        gross = np.abs(bounded).sum()
+        scale = min(1.0, gross_room / gross) if gross > 0 else 0.0
+        # A frozen overweight can also consume the available cash budget.
+        net = bounded.sum()
+        if net > 1e-12 and target_w.sum() > 0:
+            scale = min(scale, max(0.0, (target_w.sum() - kept.sum()) / net))
+        new_w[traded_mask] = bounded * scale
         return new_w
 
     def run(
@@ -632,6 +679,14 @@ class RebalanceEngine:
         The loop is ~10-20x slower but supports the full trigger cascade; both
         share the same accounting primitives, so results agree exactly.
         """
+        self._violations.clear()
+        if self._rates is not None and (
+            not self._rates.index.equals(target_weights.index)
+            or not self._rates.columns.equals(target_weights.columns)
+            or not np.isfinite(self._rates.to_numpy()).all()
+            or (self._rates < 0).any().any()
+        ):
+            raise ValueError("Margin rates must cover the target grid")
         # Empty input: nothing to simulate (guard both paths — the vectorized
         # fast-path indexes bar 0 unconditionally and would raise).
         if len(target_weights.index) == 0:
@@ -837,11 +892,20 @@ class RebalanceEngine:
             pre_rebal_w = current_w.copy()
 
             if should_rebal or i == 0:
+                marked = (
+                    self._drift_with_cash(current_w, ret[i], cash_returns[i])
+                    if (
+                        not available[i].all()
+                        or self.policy.partial_rebalance
+                        or self.policy.avoid_short_term_gains
+                    )
+                    else current_w
+                )
                 feasible_target = self._rebalance_with_frozen_unavailable(
-                    target_w[i], current_w, available[i]
+                    target_w[i], marked, available[i]
                 )
                 # L5: Rolling turnover budget check
-                trade_turnover = float(np.abs(feasible_target - current_w).sum())
+                trade_turnover = float(np.abs(feasible_target - marked).sum())
 
                 if should_rebal and self.policy.max_annual_turnover is not None and i > 0:
                     rolling_used = sum(turnover_ring)
@@ -850,6 +914,7 @@ class RebalanceEngine:
 
                 if should_rebal or i == 0:
                     new_w = feasible_target.copy()
+                    frozen = ~available[i]
 
                     # ── Partial rebalance: only snap drifted positions ──
                     if (
@@ -862,18 +927,19 @@ class RebalanceEngine:
                         )
                         keep_mask = per_asset_drift <= self.policy.drift_threshold
                         # Positions within band keep their current (drifted) weight
-                        new_w[keep_mask] = current_w[keep_mask]
+                        new_w[keep_mask] = marked[keep_mask]
+                        frozen |= keep_mask
                         partial_saved += int(keep_mask.sum())
                         # Re-normalise only the traded sleeve so kept weights
                         # remain genuinely kept. For market-neutral books,
                         # use gross exposure rather than net sum.
-                        new_w = self._renormalize_traded_sleeve(new_w, target_w[i], keep_mask)
+                        new_w = self._renormalize_traded_sleeve(new_w, target_w[i], frozen)
 
                     # ── Tax-lot avoidance heuristic ──
                     if self.policy.avoid_short_term_gains and i > 0:
                         keep_mask = np.zeros(m, dtype=bool)
                         for j in range(m):
-                            if abs(new_w[j]) < abs(current_w[j]) - 1e-12:
+                            if not frozen[j] and abs(new_w[j]) < abs(marked[j]) - 1e-12:
                                 # Reducing position magnitude (selling a long or
                                 # covering a short). Deepening a short (-0.3 to
                                 # -0.6) is an increase, so the test is on
@@ -881,15 +947,17 @@ class RebalanceEngine:
                                 bars_held = i - entry_bar[j]
                                 if bars_held < self.policy.short_term_days:
                                     # Keep current weight (don't sell young lots)
-                                    new_w[j] = current_w[j]
+                                    new_w[j] = marked[j]
                                     keep_mask[j] = True
+                                    frozen[j] = True
                         # Re-normalise only the sleeve that can trade, so young
                         # lots remain frozen and market-neutral books use gross.
                         if keep_mask.any():
-                            new_w = self._renormalize_traded_sleeve(new_w, target_w[i], keep_mask)
+                            new_w = self._renormalize_traded_sleeve(new_w, target_w[i], frozen)
 
+                    new_w = self._limit_trades(target_w[i], new_w, available[i], i)
                     # Track turnover (cached — computed once above)
-                    actual_turnover = float(np.abs(new_w - current_w).sum())
+                    actual_turnover = float(np.abs(new_w - marked).sum())
                     turnover_ring.append(actual_turnover)
 
                     # Update entry bars for new / increased positions
@@ -972,6 +1040,7 @@ class RebalanceEngine:
             "avg_days_between": n / max(rebal_count, 1),
         }
 
+        self.stats.update(self._violations)
         return actual_weights, rebal_flags
 
     # ── Private helpers ─────────────────────────────────────────────
@@ -1107,6 +1176,10 @@ class ExecutionRebalanceEngine:
         *,
         dates: pd.DatetimeIndex,
         instruments: Sequence[str],
+        max_position_size: float | None = None,
+        max_gross_leverage: float | None = None,
+        max_margin_utilization: float | None = None,
+        margin_rates: pd.DataFrame | None = None,
         periods_per_year: int = 252,
         benchmark_returns: pd.Series | None = None,
     ) -> None:
@@ -1118,7 +1191,12 @@ class ExecutionRebalanceEngine:
             policy,
             periods_per_year=self.periods_per_year,
             warn_unsupported=False,
+            max_position_size=max_position_size,
+            max_gross_leverage=max_gross_leverage,
+            max_margin_utilization=max_margin_utilization,
+            margin_rates=margin_rates,
         )
+        self._limits_engine = calendar_engine
         self._calendar_flags = calendar_engine._calendar_flags(self.dates)
         self._benchmark_returns = (
             None
@@ -1128,6 +1206,7 @@ class ExecutionRebalanceEngine:
         self.reset()
 
     def reset(self) -> None:
+        self._limits_engine._violations.clear()
         self._previous_target: np.ndarray | None = None
         self._previous_positions = np.zeros(len(self.instruments), dtype=float)
         self._entry_bar = np.full(len(self.instruments), -9999, dtype=np.int64)
@@ -1313,6 +1392,11 @@ class ExecutionRebalanceEngine:
             )
         persistent_desired = desired.copy()
         desired = RebalanceEngine._rebalance_with_frozen_unavailable(desired, current, availability)
+        # Only resize after a constraint changes the target. An unchanged
+        # but unfunded order must reach the audited pre-trade gate.
+        if not availability.all() or not np.array_equal(desired, target):
+            desired = self._limits_engine._limit_trades(target, desired, availability, bar_index)
+            self.stats.update(self._limits_engine._violations)
         proposed_turnover = float(np.abs(desired - current).sum())
 
         rolling_turnover = float(sum(self._turnover_ring))

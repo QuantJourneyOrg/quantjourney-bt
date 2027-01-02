@@ -37,19 +37,13 @@ def format_metric(value: Any, formatter_type: str) -> str:
     """
     Format a metric value according to its type.
     """
-    # Handle null, nan, and zero values
-    if pd.isna(value) or value is None:
-        return ""
+    if value is None or pd.isna(value):
+        return "n/a"
 
     # Bool values (must check before numeric, since bool is subclass of int)
     if isinstance(value, bool) or formatter_type == "bool":
         formatter = METRIC_FORMATTERS.get("bool", str)
         return formatter(value)
-
-    # Handle numeric values
-    if isinstance(value, (int, float)):
-        if abs(value) < 1e-10:  # Effectively zero
-            return ""
 
     # Special handling for strings that might be dates, durations, or text
     if formatter_type in ["date", "duration", "text", "definition"]:
@@ -114,9 +108,9 @@ def format_metric_value_with_color(value: str) -> str:
         try:
             num_value = float(value.replace("%", ""))
             if num_value < 0:
-                return str(value, style="bold red")
+                return f"[bold red]{value}[/bold red]"
             elif num_value > 0:
-                return str(value, style="bold green")
+                return f"[bold green]{value}[/bold green]"
         except ValueError:
             pass
     return str(value)

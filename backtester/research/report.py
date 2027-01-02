@@ -36,16 +36,20 @@ class ResearchReport:
         Path(path).write_text(payload + "\n", encoding="utf-8")
 
 
-def _stats(r: pd.Series, rate: float) -> dict[str, Any]:
+def _stats(r: pd.Series, rate: float, base: pd.Timestamp | None = None) -> dict[str, Any]:
     if len(r) < 2 or not np.isfinite(r).all() or (r <= -1).any():
         raise ValueError("Expected complete daily returns above -100%")
     curve = (1 + r).cumprod()
+    start = r.index[0] if base is None else base
+    days = (r.index[-1] - start).total_seconds() / 86400
+    enough = pd.DatetimeIndex(r.index).normalize().nunique() >= 20 and days > 0
     vol = r.std()
     sr = sample_sharpe(r.to_numpy(), rate / 252, 252)
     return dict(
         observations=len(r),
         total_return=curve.iloc[-1] - 1,
-        cagr=curve.iloc[-1] ** (365.2425 / max(1, (r.index[-1] - r.index[0]).days + 1)) - 1,
+        cagr=curve.iloc[-1] ** (365.25 / days) - 1 if enough else None,
+        annualization_reason=None if enough else "Fewer than 20 sessions or missing elapsed time",
         volatility=vol * np.sqrt(252),
         sharpe=sr if np.isfinite(sr) else None,
         max_drawdown=(curve / curve.cummax().clip(lower=1) - 1).min(),
@@ -196,14 +200,14 @@ class RunResult:
             raise ValueError("Invalid lookback")
         rate = model._risk_free_rate
         r = nav.pct_change(fill_method=None).iloc[1:]
-        performance = _stats(r, rate)
+        performance = _stats(r, rate, nav.index[0])
         benchmark = cfg.get("benchmark_returns", getattr(self._account, "benchmark_returns", None))
         comparisons: dict[str, Any] = {}
         if benchmark is not None:
             if not isinstance(benchmark, pd.Series) or not benchmark.index.is_unique:
                 raise ValueError("Expected dated benchmark returns")
             benchmark = benchmark.reindex(r.index)
-            comparisons["benchmark"] = _stats(benchmark, rate)
+            comparisons["benchmark"] = _stats(benchmark, rate, nav.index[0])
             # Both volatility estimates use only observations available before each session.
             ratio = (
                 (r.rolling(lookback).std() / benchmark.rolling(lookback).std()).shift().clip(0, 1)
@@ -218,6 +222,13 @@ class RunResult:
                 )
         evidence: dict[str, Any] = dict(
             metadata=dict(
+                risk_diagnostics=getattr(model, "_risk_diagnostics", {}),
+                limit_violations={
+                    k: v
+                    for k, v in getattr(model, "_rebalance_stats", {}).items()
+                    if k.endswith("_limit_violation")
+                },
+                annualization={"basis": "calendar", "minimum_sessions": 20},
                 strategy=model.strategy_name,
                 engine=__version__,
                 start=str(nav.index[0]),

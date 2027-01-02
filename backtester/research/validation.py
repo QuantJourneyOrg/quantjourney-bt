@@ -499,9 +499,9 @@ def experiments(run: Path, primary: Path, s: Quarterly, spec: dict[str, Any]) ->
     for name, vol, volume, cost in (
         ("Double volatility", 2, 1, 1),
         ("Half volume", 1, 0.5, 1),
-        ("Triple commission and fixed slippage", 1, 1, 3),
+        ("Triple commission, spread and impact", 1, 1, 3),
     ):
-        model = Impact(s.bars, s.study.slippage_bps * cost, volume, vol)
+        model = Impact(s.bars, s.study.slippage_bps, volume, vol, multiplier=cost)
         result = s.execute(weights, s.base[1], impact=model, multiplier=cost)
         checked = audit(result[1], model, s.study, s.bars, multiplier=cost)
         stress.append(
@@ -916,7 +916,11 @@ def selection(
     r = panel.pct_change(fill_method=None).iloc[1:]
     import hashlib
 
-    r = r.sort_index(axis=1)
+    raw = r.sort_index(axis=1)
+    # Retain the control when another label has the same path.
+    ordered = raw.loc[:, [control] + [label for label in raw if label != control]]
+    duplicate = ordered.T.duplicated()
+    r = ordered.loc[:, ~duplicate].sort_index(axis=1)
     rate = resolve_risk_free_rate(risk_free_rate)
     sr = (r.mean() - rate / 252) / r.std().where(r.max() > r.min())
     if not np.isfinite(sr).all():
@@ -939,6 +943,7 @@ def selection(
     )
     usable = len(r) - len(r) % 8
     split_returns = r.iloc[:usable] - rate / 252
+    split_returns = split_returns.loc[:, ~split_returns.T.duplicated()]
     blocks = np.repeat(np.arange(8), usable // 8)
     partitions = []
     # Average across tied training winners. Count ranks at or below the median as overfits.
@@ -954,7 +959,7 @@ def selection(
             and test.nunique() > 1
         )
         winners = fit.eq(fit.max())
-        ranks = test.rank(method="average")[winners] / (len(sr) + 1)
+        ranks = test.rank(method="average")[winners] / (len(test) + 1)
         partitions.append(
             dict(
                 train=",".join(str(i + 1) for i in train),
@@ -969,7 +974,7 @@ def selection(
     count = int(frame.overfit.count())
     distinct = len(r.iloc[:usable].T.drop_duplicates())
     diagnostic = float(frame.overfit.mean()) if count else None
-    r.to_csv(out / "selection_returns.csv", index_label="date")
+    raw.to_csv(out / "selection_returns.csv", index_label="date")
     matrix_hash = hashlib.sha256((out / "selection_returns.csv").read_bytes()).hexdigest()
     return dict(
         control=control,
@@ -977,7 +982,9 @@ def selection(
         winner=best,
         psr=psr,
         dsr=dsr,
-        trials=len(sr),
+        trials=len(raw.columns),
+        trials_raw=len(raw.columns),
+        trials_distinct=len(sr),
         unique_paths=distinct,
         pbo=diagnostic,  # Existing Python callers read the raw partition diagnostic.
         headline_pbo=diagnostic if distinct >= 10 and count == len(frame) else None,
@@ -986,7 +993,7 @@ def selection(
         matrix_sha256=matrix_hash,
         omitted_tail=len(r) - usable,
         selection_rule="8 equal blocks. Average train ties. Test rank at or below median.",
-        duplicates=[str(x) for x in r.columns[r.iloc[:usable].T.duplicated()]],
+        duplicates=[str(x) for x in ordered.columns[duplicate]],
         strict_pbo_diagnostic=float(frame.strict.mean()) if count else None,
         valid=count,
         partitions=len(frame),

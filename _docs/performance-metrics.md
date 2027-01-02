@@ -1,6 +1,6 @@
 Tags: backtester, performance-metrics
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -45,7 +45,22 @@ A price move can change weights without any trade. See [exposure and turnover](e
 
 [Implementation](../backtester/portfolio/portf_calc.py) · [Related checks](../tests/test_performance_refactors.py)
 
+## Changes in 0.21.1
+
+Use the funding date for calendar growth.
+The report requires 20 sessions.
+A constant return path has no reported Sortino ratio.
+Win rates exclude empty periods and the first display zero.
+Missing values show as `n/a`.
+
+Daily benchmark dates identify sessions. The engine can align a session date with its closing timestamp.
+Intraday quotes retain their observation times. A daily return cannot fill intraday bars.
+If the provider supplies only raw closing prices, check `returns.attrs["benchmark_name"]` for the price return label.
+The configured name describes the requested series. The returned label describes the fallback.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2026-12-30 — Document performance metrics in source version 0.20.0 — f80bf97.
 

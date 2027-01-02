@@ -65,7 +65,9 @@ class InverseVolModel(RiskModel):
         if n == 0:
             return weights
 
-        out = weights.copy()
+        if self.lookback < 2 or not np.isfinite(weights.to_numpy(dtype=float)).all():
+            raise ValueError("Expected finite targets and a lookback of at least two")
+        out = weights.astype(float).copy()
         periods_per_year = int((metadata or {}).get("periods_per_year", 252))
         ann_factor = (
             float(self.ann_factor)
@@ -73,12 +75,7 @@ class InverseVolModel(RiskModel):
             else float(np.sqrt(max(periods_per_year, 1)))
         )
 
-        # The public contract leaves the complete warm-up unchanged.  Shifted
-        # rolling volatility matches the legacy strictly-prior window while
-        # computing the full matrix in one native pandas pass.
-        # ``DataFrame.std`` skips missing values in the legacy sliced window,
-        # so two valid observations are sufficient even after warm-up.
-        rolling = returns.rolling(window=self.lookback, min_periods=2).std().shift(1)
+        rolling = returns.rolling(window=self.lookback, min_periods=self.lookback).std().shift(1)
         rolling = rolling.iloc[:n].copy()
         rolling.index = weights.index[: len(rolling)]
         vols = pd.DataFrame(np.nan, index=weights.index, columns=rolling.columns, dtype=float)
@@ -87,6 +84,13 @@ class InverseVolModel(RiskModel):
         vols = (vols * ann_factor).clip(lower=self.min_vol)
         inv_vol = 1.0 / vols
         active = weights.abs() > 1e-10
+        missing = active & vols.isna()
+        if metadata is not None:
+            metadata["inverse_vol_excluded"] = {
+                str(k): int(v) for k, v in missing.iloc[self.lookback :].sum().items() if v
+            }
+            metadata["inverse_vol_warmup"] = min(self.lookback, n)
+        active &= ~missing
 
         if self.blend_alpha:
             blended = (weights * inv_vol).where(active, 0.0)

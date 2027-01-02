@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import TypeVar
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,8 @@ from backtester.portfolio.weight_cost import (
     WeightCostModel,
     solve_recursive_weight_costs,
 )
+
+_SeriesOrFrame = TypeVar("_SeriesOrFrame", pd.Series, pd.DataFrame)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,8 +101,8 @@ class StrategyBook:
     Notes
     -----
     Sleeve dates are aligned over their common observable lifetime.  Missing
-    observations inside that interval are carried forward as a zero sleeve
-    return.  No value is carried before inception or after termination.
+    marks cannot trade. The next observation includes the return across the gap.
+    No value is carried before inception or after termination.
     """
 
     _VALID_SERIES_KINDS = frozenset({"nav", "returns"})
@@ -114,6 +117,8 @@ class StrategyBook:
         initial_capital: float = 1_000_000.0,
         series_kind: str | Mapping[str, str] = "nav",
         periods_per_year: int = 252,
+        allow_short: bool = False,
+        max_total_leverage: float = 1.0,
     ) -> None:
         if not isinstance(sleeves, Mapping) or not sleeves:
             raise ValueError("sleeves must be a non-empty mapping")
@@ -138,6 +143,10 @@ class StrategyBook:
         if not isinstance(allocations, (Mapping, pd.DataFrame)):
             raise TypeError("allocations must be a mapping or DataFrame")
 
+        if not np.isfinite(max_total_leverage) or max_total_leverage <= 0:
+            raise ValueError("Invalid gross allocation limit")
+        self._allow_short = allow_short
+        self._gross_limit = max_total_leverage
         self._names = names
         self._sleeves = dict(sleeves)
         self._allocations = (
@@ -151,9 +160,39 @@ class StrategyBook:
 
     def run(self) -> StrategyBookResult:
         """Run the book and return aligned allocation and accounting output."""
-        sleeve_nav = self._prepare_sleeve_nav()
-        target_allocations = self._prepare_allocations(sleeve_nav.index)
-        sleeve_returns = sleeve_nav.pct_change(fill_method=None).fillna(0.0)
+        observations = self._prepare_sleeve_nav()
+        sleeve_nav = observations.ffill()
+        # Insert a private funding point before the first supplied return.
+        # An NAV sleeve has no return until its next observed valuation.
+        initial = sleeve_nav.iloc[0].copy()
+        opening = False
+        for name, source in self._sleeves.items():
+            if isinstance(source, pd.Series) and self._kind_for(name) == "returns":
+                stamps = self._utc_index(source.index, label=name)
+                if sleeve_nav.index[0] in stamps:
+                    opening = True
+                    initial[name] /= 1 + source.iloc[stamps.get_indexer(sleeve_nav.index[:1])[0]]
+        if opening:
+            base = sleeve_nav.index[0] - pd.Timedelta(microseconds=1)
+            observations = pd.concat([initial.to_frame(name=base).T, observations])
+            sleeve_nav = observations.ffill()
+        allocation_dates = sleeve_nav.index
+        if opening and isinstance(self._allocations, pd.DataFrame):
+            decisions = self._utc_index(self._allocations.index, label="allocations")
+            if not (decisions < sleeve_nav.index[1]).any():
+                # A decision at the first close cannot earn the preceding return.
+                allocation_dates = allocation_dates[1:]
+        target_allocations = self._prepare_allocations(pd.DatetimeIndex(allocation_dates)).reindex(
+            sleeve_nav.index, fill_value=0.0
+        )
+        if (target_allocations < 0).any().any() and not self._allow_short:
+            raise ValueError("Negative sleeve allocations require allow_short=True")
+        if (target_allocations.abs().sum(axis=1) > self._gross_limit + 1e-12).any() or (
+            target_allocations.sum(axis=1) > 1 + 1e-12
+        ).any():
+            raise ValueError("Book allocation exceeds gross or cash budget")
+        sleeve_returns = sleeve_nav.pct_change(fill_method=None).where(observations.notna())
+        sleeve_returns.iloc[0] = 0.0
 
         engine = RebalanceEngine(
             self._policy,
@@ -165,15 +204,57 @@ class StrategyBook:
         )
         gross_returns = engine.portfolio_returns.reindex(sleeve_nav.index).astype(float)
         gross_returns.name = "gross_book_return"
+        # A cost in another sleeve changes NAV but cannot change frozen units.
+        # Revalue those units and the subsequent return on the same capital path.
+        unavailable = observations.isna()
+        for _ in range(100):
+            nav, net_returns, cost_breakdown = solve_recursive_weight_costs(
+                actual_weights=actual_allocations,
+                prices=observations,
+                gross_returns=gross_returns,
+                initial_capital=self._initial_capital,
+                rebalance_flags=rebalance_flags,
+                cost_model=self._cost_model,
+            )
+            if not unavailable.any().any():
+                break
+            quantities = actual_allocations.multiply(nav, axis=0).divide(sleeve_nav)
+            fixed = unavailable.copy()
+            fixed.loc[~rebalance_flags] = True
+            carried = quantities.mask(fixed).ffill().fillna(0.0)
+            corrected = carried.multiply(sleeve_nav).div(nav, axis=0)
+            if np.allclose(corrected, actual_allocations, atol=1e-13, rtol=1e-13):
+                break
+            actual_allocations = corrected
+            gross_returns = (actual_allocations.shift() * sleeve_returns).sum(axis=1)
+            gross_returns.name = "gross_book_return"
+        else:
+            raise RuntimeError("Frozen sleeve costs did not converge")
 
-        nav, net_returns, cost_breakdown = solve_recursive_weight_costs(
-            actual_weights=actual_allocations,
-            prices=sleeve_nav,
-            gross_returns=gross_returns,
-            initial_capital=self._initial_capital,
-            rebalance_flags=rebalance_flags,
-            cost_model=self._cost_model,
-        )
+        if opening:
+            # Combine opening trades with the first session for the public output.
+            def combined(series: _SeriesOrFrame) -> _SeriesOrFrame:
+                result = series.iloc[1:].copy()
+                result.iloc[0] += series.iloc[0]
+                return result
+
+            nav = nav.iloc[1:]
+            net_returns = net_returns.iloc[1:].copy()
+            net_returns.iloc[0] = nav.iloc[0] / self._initial_capital - 1
+            gross_returns = gross_returns.iloc[1:]
+            target_allocations = target_allocations.iloc[1:]
+            actual_allocations = actual_allocations.iloc[1:]
+            sleeve_nav = sleeve_nav.iloc[1:]
+            rebalance_flags = rebalance_flags.iloc[1:].copy()
+            rebalance_flags.iloc[0] = True
+            costs = combined(cost_breakdown.total_cost)
+            cost_breakdown = WeightCostBreakdown(
+                quantity_deltas=combined(cost_breakdown.quantity_deltas),
+                trade_values=combined(cost_breakdown.trade_values),
+                transaction_costs=combined(cost_breakdown.transaction_costs),
+                total_cost=costs,
+                total_cost_pct=costs.div(nav),
+            )
         net_returns.name = "book_return"
         nav.name = "book_nav"
         costs = cost_breakdown.total_cost.rename("book_transaction_cost")
@@ -195,6 +276,9 @@ class StrategyBook:
         stats = dict(engine.stats)
         stats.update(
             {
+                "allow_short": self._allow_short,
+                "max_total_leverage": self._gross_limit,
+                "series_kind": self._series_kind,
                 "sleeve_count": len(self._names),
                 "period_count": len(nav),
                 "start": nav.index[0],
@@ -292,7 +376,6 @@ class StrategyBook:
             if (values <= -1.0).any():
                 raise ValueError(f"sleeve {name!r} contains a return <= -100%")
             nav = (1.0 + values).cumprod()
-            nav = nav / float(nav.iloc[0])
         else:
             if (values <= 0.0).any():
                 raise ValueError(f"sleeve {name!r} NAV must stay positive")
@@ -316,12 +399,12 @@ class StrategyBook:
             raise ValueError("sleeves have no common valuation timestamps")
 
         sleeve_nav = pd.DataFrame(
-            {name: item.reindex(index).ffill() for name, item in series.items()},
+            {name: item.reindex(index) for name, item in series.items()},
             index=index,
             columns=self._names,
             dtype=float,
         )
-        if sleeve_nav.isna().any().any():
+        if sleeve_nav.iloc[0].isna().any():
             raise ValueError("sleeve alignment would require look-ahead backfilling")
         return sleeve_nav
 

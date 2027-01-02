@@ -1,6 +1,6 @@
 Tags: backtester, rebalancing
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -41,7 +41,15 @@ Inspect the remaining quantity and tracking difference at the retry limit. See [
 
 [Implementation](../backtester/portfolio/rebalance.py) · [Related checks](../tests/test_weight_order_execution.py)
 
+## Changes in 0.21.1
+
+The engine cannot increase a target to replace a missing quote.
+It charges frozen positions against gross and margin limits first.
+Check the counts for target, actual and untradeable limit violations.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2026-12-30 — Document rebalancing in source version 0.20.0 — f80bf97.
 

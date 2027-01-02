@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, bootstrap, path-risk
 Created: 2026-12-05
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -82,7 +82,7 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 - `seed`: required and keyword-only. Without it, the constructor raises `TypeError`. `run()` accepts only an
   integer (`int` or a NumPy integer). `None`, `bool`, `float` and other types raise `TypeError` in `run()`,
   not in the constructor. The same seed and inputs give the same paths.
-- `run()` raises `ValueError` when fewer than `block_size` returns remain after `NaN` values are dropped.
+- `run()` raises `ValueError` when at most `block_size` returns remain after `NaN` values are dropped.
   An empty or all-`NaN` series also raises this error.
 - `bust_probability`, `goal_probability` and `var_at_horizon` raise `RuntimeError("Call .run() first")`
   before `run()`.
@@ -94,7 +94,7 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 
 - `nav_paths`, `drawdown_paths`: arrays of shape `(n_sims, T + 1)`. Column 0 is the start value.
   Drawdowns are fractions, zero or below.
-- `summary` keys: `n_sims`, `horizon` (`T`), `block_size` (after the clamp to at least 1);
+- `summary` keys: `n_sims`, `horizon` (`T`), `block_size`;
   `median_final_nav`, `mean_final_nav`, `nav_5pct`, `nav_25pct`, `nav_75pct`, `nav_95pct` (account value);
   `median_total_return`, `mean_total_return` (fractions); `median_cagr`, `cagr_5pct`, `cagr_95pct`;
   `median_sharpe`, `sharpe_5pct`, `sharpe_95pct` (annualized); `median_max_dd`, `dd_5pct`, `dd_25pct`,
@@ -106,9 +106,7 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
 ## Limits and silent cases
 
 - `NaN` values are dropped without a warning. The returns on each side of a gap become neighbors.
-- `block_size` below 1 is set to 1. `block_size=1` draws each return independently and removes all
-  dependence between periods. The index helper truncates a non-integer `block_size` to an integer, but
-  `summary["block_size"]` still shows the given value.
+- The block length must be a positive integer below the number of returns. A length of one gives independent draws.
 - `horizon=0` means the full sample.
 - 252 periods a year is fixed for CAGR and Sharpe, also for weekly or monthly returns. The Sharpe ratio uses
   no risk-free rate.
@@ -131,7 +129,14 @@ var_at_horizon(a)   = percentile_j( R[j], 100 * (1 - a) )
   short samples, dropped `NaN` values, queries and summary.
 - [Guide](../docs/monte-carlo-bootstrap.md): usage and the results on real prices (section "Sandbox results").
 
+## Changes in 0.21.1
+
+Use an integer block length from one to the sample length minus one.
+A block above one third of the sample causes a warning.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 

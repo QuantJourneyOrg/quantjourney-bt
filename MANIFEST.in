@@ -62,4 +62,5 @@ include _docs/contract-specifications.md
 include _docs/performance-metrics.md
 include _docs/reporting.md
 include _docs/research-report.md
+include _docs/migration.md
 include _docs/data-validation.md

@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, multiple-testing
 Created: 2026-12-05
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -66,7 +66,7 @@ This is the basic, non-studentized form of the method of Romano and Wolf (2005).
 - `statistic`: `"sharpe"` (default) or `"mean"`. Another value raises `ValueError`.
 - `n_resamples`: at least 100 (default 1000). The p-value resolution is about `1 / n_resamples`.
 - `seed`: required, keyword-only, an integer. `None`, a `bool` or a float raises `TypeError`, because `None` would let NumPy draw a seed from the operating system.
-- `expected_block`: the mean block length. The default is the rounded square root of T. A value below 1 raises `ValueError`.
+- `expected_block`: the mean block length. The default is the rounded square root of T. A value below 1 or at least T raises `ValueError`.
 - `risk_free_rate`: annual rate for `"sharpe"`, divided by `periods_per_year` (default 252) for each period.
 
 Errors: fewer than two columns, fewer than 20 rows, a non-finite value or `n_resamples < 100` raise `ValueError`.
@@ -184,7 +184,15 @@ Ten columns therefore produce nine distinct paths and no headline PBO.
 
 - [Check performance ratios and turnover](performance-metrics.md)
 
+## Changes in 0.21.1
+
+Use a bootstrap block shorter than the sample.
+The selection report records raw trials and distinct paths.
+Duplicate paths do not change the rank or the deflated Sharpe ratio.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2026-12-30 — Link the related engine examples — ADR-431.
 

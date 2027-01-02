@@ -1,6 +1,6 @@
 Tags: backtester, transaction-costs
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -14,7 +14,8 @@ The default fill engine uses zero commission and no slippage. Set both explicitl
 
 - Fixed basis points multiply trade notional by bps / 10,000.
 - Per-share fees use the absolute quantity. The scheme applies the cap before the minimum fee.
-- Tiered fees apply successive rates to quantity bands. Cover the full quantity. The loop stops at the last configured band.
+- Tiered fees apply successive rates to quantity bands. The final rate applies to every share above the last band.
+- The minimum is zero for fixed basis points and 0.35 for tiered fees. Set the minimum explicitly to override it.
 
 For partial fills, the engine tracks cumulative quantity, notional and prior charges by order ID.
 It charges the incremental fee. A replacement order has a different ID and can incur a new minimum.
@@ -40,6 +41,8 @@ The [weight cost model](../backtester/portfolio/weight_cost.py) uses implied tra
 [Implementation](../backtester/execution/commission.py) · [Related checks](../tests/test_execution_architecture.py)
 
 ## Changelog
+
+- 2027-01-02 — Specify minimum fees and the final tier — ADR-431.
 
 - 2026-12-30 — Document transaction costs in source version 0.20.0 — f80bf97.
 

@@ -1,6 +1,6 @@
 Tags: backtester, research-toolkit, crisis-analysis, risk
 Created: 2026-12-05
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431 (related execution correctness constraints)
 Repos: quantjourney-bt
 
@@ -55,9 +55,9 @@ A custom table uses the same layout as the bundled file:
 
 1. `load_crisis_periods` reads the `periods` section, and the `regimes` section when `include_regimes=True`. Other keys are ignored. Each entry needs `start` and `end`. `category` is optional and defaults to `"other"`.
 2. For each window, the dates are read as midnight. If the strategy index is timezone-aware, the dates are read in that timezone.
-3. The window holds the strategy returns with dates from `start` to `end`, both included, after missing values are removed. A window with fewer than two returns is skipped.
+3. Use the start close as the base. Include later returns through the end close. A window needs two returns.
 4. The function computes the measures below. It compares the benchmark only when the two series have identical sessions after removal of missing values.
-5. The summary measures use every window that was not skipped.
+5. Summary measures use complete windows only. The expected count uses weekdays. Exchange holidays can reduce coverage.
 
 ```text
 R_W    = prod(1 + r_t, t in W) - 1                      compounded window return
@@ -70,8 +70,7 @@ excess = R_W(strategy) - R_W(benchmark)                 difference, not a ratio
 beta   = cov(r_S, r_B) / var(r_B)                       on common sessions, ddof=1
 ```
 
-The return on the start date is the move from the previous close, so it is inside the window.
-The growth path starts at the first close in the window, not at the close before it.
+The first move after the start close can cause a drawdown. The initial wealth factor is one.
 
 ## Inputs and contracts
 
@@ -108,12 +107,10 @@ Returns, volatility, drawdowns, worst and best days, and excess returns are deci
 ## Limits and silent cases
 
 - A window with fewer than two returns in the data is skipped without a warning. Only `overlapping_count` against `total_defined` shows it.
-- A window that the data covers in part is measured on that part. Its row keeps the configured dates. Only `Days` shows that it is shorter.
-- A loss on the first session of a window is in the return and the worst day, but not in the maximum drawdown.
+- Compare `coverage_sessions` and `expected_sessions` for a partial window. Read `benchmark_reason` if a comparison is missing.
 - The zero-deviation test is exact. A constant series of nonzero returns can have a rounding-size deviation and then gives a very large Sharpe ratio.
 - The beta is `None` when the benchmark deviation is zero or when fewer than three sessions are common. If the sessions differ, the benchmark fields, excess return and beta are `None`.
-- The summary measures count every measured window once. In the bundled table, this includes `COVID Recovery` (category `recovery`) and overlapping windows: `COVID Crash` and `COVID Recovery` share 7 April 2020, and `Russia-Ukraine` is inside `2022 Rate Shock`.
-- With no measured window, `avg_crisis_return` and `crisis_hit_rate` are `0.0`, and `worst_crisis` and `best_crisis` are `"N/A"`. A table without a `periods` section gives the same empty result.
+- A partial window remains in the details. It cannot change the average. Without a complete window the average is undefined.
 - An `end` before `start` gives an empty window, which is skipped.
 - Window names must be unique. If `periods` and `regimes` use the same name, `details` keeps only the later record, but `summary` and `overlapping_count` count both.
 - A session time after midnight on the end date falls outside the window.
@@ -128,6 +125,8 @@ Returns, volatility, drawdowns, worst and best days, and excess returns are deci
 - Guide and real-data results: [`docs/crisis-analysis.md`](../docs/crisis-analysis.md), section "Sandbox results"
 
 ## Changelog
+
+- 2027-01-02 — Measure returns after the base date — ADR-431.
 
 - 2026-12-30 — Confirm that the 0.20.0 source distribution includes this guide — ADR-431.
 

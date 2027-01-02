@@ -100,7 +100,15 @@ A missing measurement cannot pass. The report does not publish or approve a stra
 Compare the SHA-256 fingerprints of account values and replay prices before you compare reports.
 These fingerprints do not verify the author or the original data provider.
 
+## Changes in 0.21.1
+
+The report records risk diagnostics and limit violations.
+Calendar growth requires 20 sessions.
+Check the [migration guide](migration.md) before comparing versions.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2027-01-02 — Document the daily research report and its limits in 0.21.0 — ADR-431.
 

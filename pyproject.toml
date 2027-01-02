@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantjourney-bt"
-version = "0.21.0"
+version = "0.21.1"
 description = "Python-native backtesting engine for reproducible portfolio and order-based strategy research"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,10 +34,10 @@ classifiers = [
 dependencies = [
     "httpx>=0.24",
     "requests>=2.31",
-    "numpy>=1.24",
-    "pandas>=2.0",
+    "numpy>=1.26",
+    "pandas>=2.2",
     "matplotlib>=3.7",
-    "scipy>=1.11",
+    "scipy>=1.11.1",
     "seaborn>=0.13",
     "quantjourney_ti>=0.3.1",
     "psutil>=5.9",
@@ -63,7 +63,7 @@ typecheck = [
 ]
 data = ["yfinance>=0.2"]
 parquet = ["pyarrow>=14.0.1"]
-reports = ["scipy>=1.11", "seaborn>=0.13"]
+reports = ["scipy>=1.11.1", "seaborn>=0.13"]
 wf = ["optuna>=3.0"]
 
 [project.urls]

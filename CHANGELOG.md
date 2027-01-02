@@ -1,5 +1,23 @@
 # QuantJourney Backtester Changelog
 
+## 0.21.1 - 2027-01-02
+
+- Prevent a rebalance from moving unavailable allocations into other positions.
+- Apply only earlier dated allocations to the opening return. Keep intraday benchmark timestamps and identify raw price returns.
+- Preserve the first book return and frozen sleeve units. Record current gross exposure between risk parity calculations.
+- Exclude identical return paths from selection tests. Reject invalid bootstrap blocks.
+- Apply the final commission rate to excess quantity. Keep separate budgets for long and short exposure.
+- Check volatility history and report risk model fallbacks. Correct period counts, benchmark labels, crisis coverage and metric display.
+
+### Migration
+
+Read the [migration guide](_docs/migration.md) before you compare runs. Use pandas 2.2, NumPy 1.26 and SciPy 1.11.1 or later.
+Fixed basis point commissions now default to zero minimum. The tiered minimum defaults to 0.35.
+Set the minimum explicitly to keep a different schedule. Set `allow_short=True` to short a book sleeve.
+Supply a complete inverse volatility window. A volatility target uses at least 20 returns or the configured shorter window.
+CAGR uses calendar time and requires 20 sessions. A constant return path has no reported Sortino ratio.
+Crisis returns start after the base date. A cost multiplier includes market impact.
+
 ## 0.21.0 - 2027-01-02
 
 - Return a result from successful runs. Add an optional [daily research report](_docs/research-report.md) with JSON export, drawdowns, crisis analysis, benchmark comparisons and threshold checks.

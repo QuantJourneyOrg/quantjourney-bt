@@ -74,7 +74,7 @@ def test_bundled_config_ships_as_package_data() -> None:
 
 def test_hand_computed_period_statistics(tmp_path: Path) -> None:
     strategy, benchmark = _strategy_and_benchmark()
-    window = (str(strategy.index[2].date()), str(strategy.index[7].date()))
+    window = (str(strategy.index[1].date()), str(strategy.index[7].date()))
     result = compute_crisis_analysis(
         strategy, benchmark, config_path=_config(tmp_path, {"Window": window})
     )
@@ -107,7 +107,7 @@ def test_hand_computed_period_statistics(tmp_path: Path) -> None:
 def test_timezone_aware_index_gives_the_same_numbers(tmp_path: Path) -> None:
     naive, naive_bench = _strategy_and_benchmark()
     aware, aware_bench = _strategy_and_benchmark(tz="UTC")
-    window = (str(naive.index[2].date()), str(naive.index[7].date()))
+    window = (str(naive.index[1].date()), str(naive.index[7].date()))
     config = _config(tmp_path, {"Window": window})
     expected = compute_crisis_analysis(naive, naive_bench, config_path=config)["details"]
     actual = compute_crisis_analysis(aware, aware_bench, config_path=config)["details"]
@@ -117,7 +117,7 @@ def test_timezone_aware_index_gives_the_same_numbers(tmp_path: Path) -> None:
 def test_drawdown_peak_includes_wealth_before_the_window(tmp_path: Path) -> None:
     # The investor owns the opening capital before the first loss.
     returns = _series([0.0, -0.10, 0.0, 0.0])
-    window = (str(returns.index[1].date()), str(returns.index[3].date()))
+    window = (str(returns.index[0].date()), str(returns.index[3].date()))
     row = compute_crisis_analysis(returns, config_path=_config(tmp_path, {"Shock": window}))
     detail = row["details"]["Shock"]
     assert detail["strategy_return"] == pytest.approx(-0.10)
@@ -160,9 +160,9 @@ def test_aggregates_average_every_covered_window(tmp_path: Path) -> None:
     config = _config(
         tmp_path,
         {
-            "Up": ("2024-01-01", "2024-01-02"),
-            "Down": ("2024-01-03", "2024-01-04"),
-            "Overlap": ("2024-01-02", "2024-01-05"),
+            "Up": ("2023-12-29", "2024-01-02"),
+            "Down": ("2024-01-02", "2024-01-04"),
+            "Overlap": ("2024-01-01", "2024-01-05"),
         },
     )
     result = compute_crisis_analysis(returns, config_path=config)

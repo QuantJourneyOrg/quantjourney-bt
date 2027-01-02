@@ -202,6 +202,14 @@ class ReportingMixin:
         if isinstance(cash, pd.Series) and len(cash):
             no_credit = int((cash.iloc[:-1] <= 0).sum()) if rate else len(cash) - 1
         return {
+            "risk_diagnostics": getattr(self, "_risk_diagnostics", {}),
+            "annualization": {"basis": "calendar", "minimum_sessions": 20},
+            "frozen_allocation": "no_upscaling",
+            "limit_violations": {
+                k: v
+                for k, v in getattr(self, "_rebalance_stats", {}).items()
+                if k.endswith("_limit_violation")
+            },
             "backtester_version": BACKTESTER_VERSION,
             "schema_version": "0.17.1",
             "carry_model": "none",

@@ -505,10 +505,13 @@ class TargetWeightOrderExecutor:
             self._clear_active_target()
             return BatchSubmissionResult((), ())
 
+        # Retain the original intent for retry when an unavailable leg resumes.
         orders = self._build_orders(
             date=date,
             reason=self._active_reason,
-            desired_weights=self._active_desired_weights,
+            desired_weights=decision.desired_weights
+            if decision.should_rebalance
+            else self._active_desired_weights,
             positions=positions,
             marks=marks,
             nav=nav,

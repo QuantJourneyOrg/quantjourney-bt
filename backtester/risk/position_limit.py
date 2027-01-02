@@ -133,40 +133,37 @@ class PositionLimitModel(RiskModel):
                     row.loc[mask] = fit(row.loc[mask], limit)
                 row = fit(row, self.max_total_leverage)
 
+            if metadata is not None:
+                for side, field_name in (
+                    (1, "unrealized_long_exposure"),
+                    (-1, "unrealized_short_exposure"),
+                ):
+                    shortfall = (weights.iloc[i] * side).clip(lower=0).sum() - (row * side).clip(
+                        lower=0
+                    ).sum()
+                    if shortfall > 1e-12:
+                        metadata[field_name] = max(metadata.get(field_name, 0.0), float(shortfall))
             out.iloc[i] = row
 
         return out
 
     def _apply_cap(self, row: pd.Series) -> pd.Series:
         """Cap each weight at max_weight, redistributing until no cap is breached."""
-        capped = row.astype(float).copy()
-        # A risk overlay may resize an existing position, but it must never
-        # create exposure in an instrument the strategy left inactive.
-        active = capped.abs() > 1e-10
-        target_abs_total = float(capped.abs().sum())
-        if target_abs_total < 1e-10:
-            return capped
-
-        for _ in range(len(capped) + 1):
-            over = capped.abs() > self.max_weight + 1e-10
-            if not over.any():
-                break
-            capped[over] = np.sign(capped[over]) * self.max_weight
-            excess = target_abs_total - float(capped.abs().sum())
-            if excess <= 1e-10:
-                break
-            room = (self.max_weight - capped.abs()).clip(lower=0.0)
-            candidates = active & (room > 1e-10)
-            if not candidates.any():
-                break
-            weights = capped[candidates].abs()
-            if float(weights.sum()) <= 1e-10:
-                weights = room[candidates]
-            redistribution = (weights / float(weights.sum())) * excess
-            redistribution = np.minimum(redistribution, room[candidates])
-            capped[candidates] += np.sign(capped[candidates].replace(0.0, 1.0)) * redistribution
-
-        return capped.clip(lower=-self.max_weight, upper=self.max_weight)
+        capped = row.clip(-self.max_weight, self.max_weight).copy()
+        for sign in (1, -1):
+            side = row * sign > 1e-10
+            budget = (row[side] * sign).sum()
+            for _ in range(int(side.sum())):
+                excess = budget - (capped[side] * sign).sum()
+                if excess <= 1e-12:
+                    break
+                candidates = side & (capped.abs() < self.max_weight - 1e-12)
+                if not candidates.any():
+                    break
+                active = capped[candidates].abs()
+                increment = excess * active / active.sum()
+                capped[candidates] = sign * (active + increment).clip(upper=self.max_weight)
+        return capped
 
     def _apply_floor(self, row: pd.Series) -> pd.Series:
         """Set active positions below min_weight to min_weight."""

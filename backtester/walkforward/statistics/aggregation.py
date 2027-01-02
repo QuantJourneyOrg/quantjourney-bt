@@ -107,6 +107,16 @@ def stationary_bootstrap_indices(
     autocorrelation. Draw order: restart flags, then anchors (callers that need the
     same numbers for the same seed rely on it).
     """
+    if (
+        isinstance(mean_block, bool)
+        or not isinstance(mean_block, (int, np.integer))
+        or not 1 <= mean_block < length
+    ):
+        raise ValueError("Expected integer block length in [1, sample length)")
+    if mean_block > length / 3:
+        import warnings
+
+        warnings.warn("Bootstrap block exceeds a third of the sample", UserWarning, stacklevel=2)
     pos = np.arange(length)
     restarts = rng.random(length) < 1.0 / max(int(mean_block), 1)
     restarts[0] = True

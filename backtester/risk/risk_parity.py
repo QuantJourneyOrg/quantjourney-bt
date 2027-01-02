@@ -69,7 +69,7 @@ class RiskParityModel(RiskModel):
         if n == 0:
             return weights
 
-        out = weights.copy()
+        out = weights.astype(float).copy()
 
         # Detect rescoring dates
         if self.rebalance_freq == "D":
@@ -116,21 +116,31 @@ class RiskParityModel(RiskModel):
                 # the solution. This preserves long/short intent while making
                 # risk contributions consistent with the signed portfolio.
                 signs = np.sign(row_w[active_mask])
-                cov = sub_returns.mul(signs, axis=1).dropna().cov().values
-                rp_w = self._solve_erc(cov, n_active)
+                history = sub_returns.mul(signs, axis=1).dropna()
+                try:
+                    if len(history) <= n_active:
+                        raise ValueError("Insufficient covariance history")
+                    cov = history.cov().to_numpy()
+                    if np.linalg.matrix_rank(cov) < n_active:
+                        raise ValueError("Singular covariance")
+                    rp_w = self._solve_erc(cov, n_active)
+                except (ValueError, np.linalg.LinAlgError) as exc:
+                    import warnings
 
-                # Build full weight vector
-                full_rp = np.zeros(len(weights.columns), dtype=float)
-                full_rp[active_mask] = signs * rp_w
-
-                # Preserve original total exposure
-                original_exposure = float(np.nansum(np.abs(row_w)))
-                full_rp = full_rp * original_exposure
-
-                prev_rp_weights = full_rp
+                    warnings.warn(f"Risk parity fallback: {exc}", RuntimeWarning, stacklevel=2)
+                    if metadata is not None:
+                        metadata.setdefault("risk_parity_fallback", []).append(
+                            {"date": str(weights.index[i]), "reason": str(exc)}
+                        )
+                    if prev_rp_weights is not None and signature == prev_signature:
+                        rp_w = np.abs(prev_rp_weights[active_mask])
+                    else:
+                        rp_w = np.abs(row_w[active_mask]) / np.abs(row_w[active_mask]).sum()
+                prev_rp_weights = np.zeros(len(weights.columns), dtype=float)
+                prev_rp_weights[active_mask] = signs * rp_w
                 prev_signature = signature
 
-            output_values[i] = prev_rp_weights
+            output_values[i] = prev_rp_weights * np.abs(row_w).sum()
 
         out.iloc[:] = output_values
 

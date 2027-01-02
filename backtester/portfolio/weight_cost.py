@@ -96,6 +96,7 @@ class FixedBpsWeightCostModel:
             target_values.divide(safe_unit_values).replace([np.inf, -np.inf], np.nan).fillna(0.0)
         )
 
+        target_quantities = target_quantities.mask(px.isna()).ffill().fillna(0.0)
         quantity_deltas = target_quantities.diff().fillna(target_quantities)
         quantity_deltas.loc[~flags, :] = 0.0
         # A missing raw mark is not a tradeable bar. Keeping the inferred

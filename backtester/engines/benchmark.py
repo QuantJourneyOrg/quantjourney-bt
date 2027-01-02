@@ -38,18 +38,49 @@ def _select_benchmark_price(
                 f"Benchmark {symbol} from {source} has no adjusted close; "
                 "using raw close price-return series."
             )
-        return df[columns["close"]].astype(float)
+        close = df[columns["close"]].astype(float)
+        if not assume_close_adjusted:
+            close.attrs["benchmark_name"] = f"{symbol} (raw close, price return)"
+        return close
     return None
 
 
 def _price_to_returns(price: pd.Series) -> pd.Series:
-    return price.sort_index().astype(float).pct_change().replace([np.inf, -np.inf], np.nan)
+    return (
+        price.sort_index()
+        .astype(float)
+        .pct_change(fill_method=None)
+        .replace([np.inf, -np.inf], np.nan)
+    )
 
 
 def _align_benchmark_returns(
     benchmark_returns: pd.Series, returns_index: pd.DatetimeIndex
 ) -> pd.Series:
-    aligned = benchmark_returns.reindex(returns_index)
+    benchmark_returns = benchmark_returns.copy()
+    dates = pd.DatetimeIndex(benchmark_returns.index)
+    # A provider date labels one session. An intraday quote identifies an instant.
+    if dates.equals(dates.normalize()):
+        if returns_index.normalize().has_duplicates:
+            # There is no intraday publication time for a date-only return.
+            aligned = pd.Series(np.nan, index=returns_index, name=benchmark_returns.name)
+        else:
+            benchmark_returns.index = dates.tz_localize(None)
+            aligned = benchmark_returns.reindex(returns_index.tz_localize(None).normalize())
+            aligned.index = returns_index
+    else:
+        if dates.tz is None:
+            dates = dates.tz_localize(returns_index.tz)
+        elif returns_index.tz is None:
+            dates = dates.tz_localize(None)
+        else:
+            dates = dates.tz_convert(returns_index.tz)
+        benchmark_returns.index = dates
+        aligned = benchmark_returns.reindex(returns_index)
+    aligned.attrs.update(benchmark_returns.attrs)
+    aligned.attrs.update(
+        coverage_sessions=int(aligned.notna().sum()), expected_sessions=len(returns_index)
+    )
     missing = aligned.isna()
     if missing.any():
         missing_frac = float(missing.mean())
@@ -66,8 +97,8 @@ def _align_benchmark_returns(
 async def _fetch_benchmark_via_sdk(
     sdk_client: Any,
     symbol: str,
-    start_date,
-    end_date,
+    start_date: Any,
+    end_date: Any,
 ) -> pd.Series | None:
     """Fetch benchmark OHLCV from the QuantJourney warehouse API and return daily returns."""
     if sdk_client is None:
@@ -115,7 +146,7 @@ async def _fetch_benchmark_via_sdk(
             )
             return None
         returns = _price_to_returns(price)
-        returns.index = returns.index.tz_localize(None)
+        returns.attrs.update(price.attrs)
 
         logger.info(f"Fetched {len(returns)} benchmark data points from warehouse API ({symbol})")
         return returns
@@ -161,6 +192,14 @@ async def get_benchmark_returns(
     if local_prices is not None:
         return local_benchmark_returns(local_prices, returns_index, symbol)
     try:
+        if returns_index.empty:
+            return None
+        start_date = pd.Timestamp(
+            start_date if start_date is not None else returns_index[0]
+        ) - pd.offsets.BDay(1)
+        end_date = pd.Timestamp(
+            end_date if end_date is not None else returns_index[-1]
+        ) + pd.Timedelta(days=1)
         # 1) SDK warehouse API
         benchmark_data = await _fetch_benchmark_via_sdk(sdk_client, symbol, start_date, end_date)
 
@@ -169,9 +208,6 @@ async def get_benchmark_returns(
             benchmark_data = await _get_returns_via_yfinance(symbol, start_date, end_date)
 
         if benchmark_data is not None and len(benchmark_data) > 0:
-            benchmark_data.index = benchmark_data.index.tz_localize(None)
-            benchmark_data.index = benchmark_data.index.normalize()
-            benchmark_data.index = benchmark_data.index.tz_localize("UTC")
             benchmark_returns = _align_benchmark_returns(benchmark_data, returns_index)
             return benchmark_returns
 
@@ -187,8 +223,8 @@ async def get_benchmark_returns(
 
 async def _get_returns_via_yfinance(
     symbol: str,
-    start_date=None,
-    end_date=None,
+    start_date: Any = None,
+    end_date: Any = None,
 ) -> pd.Series | None:
     """Get benchmark returns via yfinance."""
     try:
@@ -215,7 +251,7 @@ async def _get_returns_via_yfinance(
         if price is None:
             return None
         close = _price_to_returns(price)
-        close.index = close.index.tz_localize(None)
+        close.attrs.update(price.attrs)
         logger.info(f"Fetched {len(close)} benchmark data points from yfinance ({symbol}).")
         return close
 

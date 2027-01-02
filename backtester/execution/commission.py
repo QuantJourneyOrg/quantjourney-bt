@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 # ── Protocol ───────────────────────────────────────────────────────────
 
@@ -118,6 +118,8 @@ class TieredCommission:
             qty_remaining -= tier_qty
             prev_threshold = threshold
 
+        if qty_remaining and self.tiers:
+            total += qty_remaining * max(self.tiers, key=lambda pair: pair[0])[1]
         return max(total, self.min_per_order)
 
 
@@ -153,11 +155,19 @@ class CommissionConfig(BaseModel):
     scheme: str = Field("fixed_bps", description="One of: zero, per_share, fixed_bps, tiered")
     bps: float = Field(1.0, description="Basis points for fixed_bps scheme")
     cost_per_share: float = Field(0.005, description="Cost per share for per_share scheme")
-    min_per_order: float = Field(1.0, description="Minimum commission per order")
+    min_per_order: float = Field(0.0, description="Minimum commission per order")
     max_pct: float = Field(0.005, description="Max commission as fraction of notional")
     tiers: list[tuple[float, float]] | None = Field(
         None, description="Volume tiers: [(threshold, rate), ...]"
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _scheme_minimum(cls, values: object) -> object:
+        if isinstance(values, dict) and "min_per_order" not in values:
+            minimum = {"per_share": 1.0, "tiered": 0.35}.get(str(values.get("scheme")), 0.0)
+            return {**values, "min_per_order": minimum}
+        return values
 
     def build(self) -> CommissionScheme:
         """Construct the CommissionScheme from config."""

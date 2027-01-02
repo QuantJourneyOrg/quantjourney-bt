@@ -80,9 +80,9 @@ class MonteCarloSimulation:
         r = self.returns.dropna().to_numpy(dtype=float)
         n = len(r)
         T = self.horizon or n
-        bs = max(self.block_size, 1)
-        if n < bs:
-            raise ValueError(f"need at least block_size={bs} returns after dropping NaN, got {n}")
+        bs = self.block_size
+        if n <= bs or bs < 1:
+            raise ValueError(f"need at least block_size + 1 returns, got {n} for block_size={bs}")
 
         # Stationary bootstrap: one index path per simulation. A horizon longer
         # than the sample joins independent sample-length paths; each join starts

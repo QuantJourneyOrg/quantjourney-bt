@@ -33,6 +33,7 @@ def _legacy_inverse_vol(
             out.iloc[i] = 0.0
             continue
         window = returns.iloc[max(0, i - model.lookback) : i]
+        active &= window.count() == model.lookback
         inv_vol = 1.0 / (window.std() * ann_factor).clip(lower=model.min_vol)
         if model.blend_alpha:
             blended = (row_w * inv_vol).where(active, 0.0)

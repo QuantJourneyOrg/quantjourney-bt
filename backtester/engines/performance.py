@@ -59,7 +59,7 @@ class StrategyPerformanceConfig:
     theme_plots: PlotTheme = field(default=PlotTheme.QUANTJOURNEY)
     reports_directory: Path = field(default_factory=lambda: Path("./reports"))
     benchmark: dict[str, str] = field(
-        default_factory=lambda: {"symbol": "SPY", "name": "S&P 500 Index"}
+        default_factory=lambda: {"symbol": "SPY", "name": "SPY (adj. close, total return)"}
     )
     local_data: bool = field(default=False)
     reporting_frequency: str = field(default="daily")

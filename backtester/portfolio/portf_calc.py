@@ -183,9 +183,15 @@ class PortfolioCalculations:
             "status": MetricStatus.SUCCESS.value,
             "cumulative_returns": cum,
             "total_return": cum.iloc[-1] - starting_value,
-            "annualized_return": calc_returns.compute_annualized_returns(
-                self.returns.to_frame(), days_per_year=self.trading_days
-            ).iloc[0],
+            "annualized_return": self.compute_annualized_return(),
+            "annualization_reason": "Fewer than 20 sessions"
+            if pd.DatetimeIndex(self.metric_returns.index).normalize().nunique() < 20
+            else None,
+            "session_annualized_return": calc_returns.compute_annualized_returns(
+                self.metric_returns.to_frame(), days_per_year=self.trading_days
+            ).iloc[0]
+            if pd.DatetimeIndex(self.metric_returns.index).normalize().nunique() >= 20
+            else np.nan,
         }
 
     def compute_periodic_returns(
@@ -279,7 +285,7 @@ class PortfolioCalculations:
         risk_free_rate = resolve_risk_free_rate(risk_free_rate, self.risk_free_rate)
         adjusted = self.metric_returns - ((risk_free_rate + target_return) / self.trading_days)
         downside = adjusted[adjusted < 0]
-        if len(adjusted) == 0 or len(downside) == 0:
+        if adjusted.nunique() <= 1 or len(downside) == 0:
             return np.nan
         downside_std = np.sqrt((downside**2).sum() / len(adjusted))
         if downside_std == 0:
@@ -327,6 +333,9 @@ class PortfolioCalculations:
         return ratio
 
     def compute_annualized_return(self, returns: pd.Series | None = None) -> float:
+        observed = self.metric_returns if returns is None else returns
+        if pd.DatetimeIndex(observed.index).normalize().nunique() < 20:
+            return np.nan
         if returns is None:
             returns = self.returns
         if len(returns) < 2 or not np.isfinite(returns).all() or (returns <= -1).any():
@@ -340,10 +349,12 @@ class PortfolioCalculations:
     # ── Monthly stats ─────────────────────────────────────────────────
     # ── Period stats ──────────────────────────────────────────────────
     def compute_period_stats(self) -> dict[str, float]:
-        daily_wins = (self.returns > 0).mean() * 100
-        monthly = self.returns.resample("ME").apply(lambda x: (1 + x).prod() - 1)
-        quarterly = self.returns.resample("QE").apply(lambda x: (1 + x).prod() - 1)
-        yearly = self.returns.resample("YE").apply(lambda x: (1 + x).prod() - 1)
+        observed = self.metric_returns
+        daily_wins = (observed > 0).mean() * 100
+        monthly, quarterly, yearly = (
+            (1 + observed).resample(freq).prod(min_count=1).dropna() - 1
+            for freq in ("ME", "QE", "YE")
+        )
         return {
             "win_days": daily_wins,
             "win_month": (monthly > 0).mean() * 100,

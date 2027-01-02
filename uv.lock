@@ -2017,7 +2017,7 @@ wheels = [
 
 [[package]]
 name = "quantjourney-bt"
-version = "0.21.0"
+version = "0.21.1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
@@ -2072,9 +2072,9 @@ requires-dist = [
     { name = "hypothesis", marker = "extra == 'dev'" },
     { name = "matplotlib", specifier = ">=3.7" },
     { name = "mypy", marker = "extra == 'typecheck'", specifier = "==2.2.0" },
-    { name = "numpy", specifier = ">=1.24" },
+    { name = "numpy", specifier = ">=1.26" },
     { name = "optuna", marker = "extra == 'wf'", specifier = ">=3.0" },
-    { name = "pandas", specifier = ">=2.0" },
+    { name = "pandas", specifier = ">=2.2" },
     { name = "pandas-stubs", marker = "extra == 'typecheck'", specifier = "==2.3.3.260113" },
     { name = "psutil", specifier = ">=5.9" },
     { name = "pyarrow", marker = "extra == 'parquet'", specifier = ">=14.0.1" },
@@ -2087,8 +2087,8 @@ requires-dist = [
     { name = "requests", specifier = ">=2.31" },
     { name = "rich", specifier = ">=13.7" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.15.21" },
-    { name = "scipy", specifier = ">=1.11" },
-    { name = "scipy", marker = "extra == 'reports'", specifier = ">=1.11" },
+    { name = "scipy", specifier = ">=1.11.1" },
+    { name = "scipy", marker = "extra == 'reports'", specifier = ">=1.11.1" },
     { name = "seaborn", specifier = ">=0.13" },
     { name = "seaborn", marker = "extra == 'reports'", specifier = ">=0.13" },
     { name = "twine", marker = "extra == 'dev'", specifier = ">=5" },

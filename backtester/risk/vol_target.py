@@ -73,7 +73,7 @@ class VolTargetModel(RiskModel):
         if n == 0:
             return weights
 
-        out = weights.copy()
+        out = weights.astype(float).copy()
         periods_per_year = int((metadata or {}).get("periods_per_year", 252))
         ann_factor = (
             float(self.ann_factor)
@@ -93,7 +93,12 @@ class VolTargetModel(RiskModel):
             )
             is_rescore = periods != periods.shift(1)
 
-        prev_scale = 1.0
+        minimum = min(20, self.lookback)
+        prev_scale = min(1.0, self.max_leverage)
+        out.iloc[: self.lookback] *= prev_scale
+        if metadata is not None:
+            metadata["vol_target_warmup"] = min(n, self.lookback)
+            metadata["vol_target_min_periods"] = minimum
 
         for i in range(self.lookback, n):
             row_w = weights.iloc[i]
@@ -106,7 +111,7 @@ class VolTargetModel(RiskModel):
             # Normalise to unit exposure for vol calc
             norm_w = row_w / total_w
 
-            if is_rescore.iloc[i]:
+            if i == self.lookback or is_rescore.iloc[i]:
                 window = returns.iloc[max(0, i - self.lookback) : i]
                 active = norm_w.abs() > 1e-12
                 port_rets = (window.loc[:, active] * norm_w[active]).sum(
@@ -114,14 +119,16 @@ class VolTargetModel(RiskModel):
                 )
                 realised_vol = port_rets.std() * ann_factor
 
-                if port_rets.notna().all() and realised_vol > 0.01:
-                    prev_scale = min(
-                        self.target_vol / realised_vol,
-                        self.max_leverage,
+                if port_rets.count() >= minimum and np.isfinite(realised_vol):
+                    prev_scale = (
+                        min(self.target_vol / realised_vol, self.max_leverage)
+                        if realised_vol > 0
+                        else self.max_leverage
                     )
                 else:
-                    # Insufficient information cannot trigger extra leverage.
-                    prev_scale = min(1.0, self.max_leverage)
+                    prev_scale = min(prev_scale, 1.0)
+                    if metadata is not None:
+                        metadata.setdefault("vol_target_fallback", []).append(str(weights.index[i]))
 
             out.iloc[i] = row_w * prev_scale
 

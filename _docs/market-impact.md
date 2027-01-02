@@ -1,6 +1,6 @@
 Tags: backtester, market-impact
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -53,7 +53,15 @@ A small change in annual return alone does not establish capacity.
 
 [Implementation](../backtester/research/capacity.py) · [Related checks](../tests/test_liquidity.py)
 
+## Changes in 0.21.1
+
+An opening participation limit uses prior average volume times participation times `expected_open_volume_fraction`.
+The last factor defaults to one.
+A cost multiplier applies to spread, impact and commission.
+
 ## Changelog
+
+- 2027-01-02 — Document the calculation and its limits — ADR-431.
 
 - 2026-12-30 — Document market impact in source version 0.20.0 — f80bf97.
 

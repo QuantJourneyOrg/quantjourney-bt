@@ -49,11 +49,15 @@ For each instrument, divide its contribution to variance by total variance.
 Each share must differ from one divided by the instrument count by at most `tol`.
 The default tolerance is 0.00000001. It applies to risk shares, not changes in weights.
 
-Invalid covariance or failure to converge raises `ValueError`. Check the return history and inactive instruments first.
+The solver rejects invalid covariance and failed convergence. The model issues a warning and records the fallback.
+It uses the previous proportions only if the active names and signs match. Otherwise, it keeps the input proportions.
+It uses the current gross target on each row. Check the [migration guide](migration.md) for missing data rules.
 Do not use the last iteration as an allocation. Earlier W19 results can change.
 Compare runs on identical prices with the [research report](research-report.md).
 
 ## Changelog
+
+- 2027-01-02 — Keep current exposure and record missing risk estimates — ADR-431.
 
 - 2027-01-02 — Verify equal risk contributions in 0.21.0 — ADR-431.
 

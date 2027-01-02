@@ -2,7 +2,7 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.21.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+Source version: **0.21.1**. [Check the migration guide](_docs/migration.md). [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
 Current PyPI release: [**0.20.0**](https://pypi.org/project/quantjourney-bt/0.20.0/).
 
 For daily equity orders, use raw prices and explicit splits, dividend payments, delisting proceeds and historical membership. You can also set debit interest, short borrow rates and a maintenance margin rule. See [daily equity accounting](_docs/local-csv.md#raw-equity-order-accounts). These options require the Python execution simulator.

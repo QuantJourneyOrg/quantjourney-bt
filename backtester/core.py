@@ -306,7 +306,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
         force_refresh: bool = False,
         # ── Benchmark ──
         benchmark_symbol: str = "^GSPC",
-        benchmark_name: str = "S&P 500 Index",
+        benchmark_name: str | None = None,
         # ── Execution mode ──
         execution_mode: str = "weights",  # "weights" (default) or "orders"
         weight_execution: str = "fast",  # weights only: "fast" or "orders"
@@ -481,7 +481,12 @@ class Backtester(SDKClientMixin, ReportingMixin):
         self._plot_dpi = _env_int("QJ_PLOT_DPI", 300)
         self._benchmark = {
             "symbol": benchmark_symbol,
-            "name": benchmark_name,
+            "name": benchmark_name
+            or (
+                "S&P 500 Index"
+                if benchmark_symbol == "^GSPC"
+                else f"{benchmark_symbol} (adj. close, total return)"
+            ),
         }
         self._quiet = _env_flag("QJ_QUIET", False)
         self._no_reports = _env_flag(
@@ -1631,6 +1636,11 @@ class Backtester(SDKClientMixin, ReportingMixin):
         if sector_map:
             metadata["sectors"] = sector_map
         adjusted = self._risk_model.adjust(weights, returns, metadata=metadata)
+        self._risk_diagnostics = {
+            key: value
+            for key, value in metadata.items()
+            if key not in {"sectors", "periods_per_year"}
+        }
         if not np.isfinite(adjusted.to_numpy(dtype=float)).all():
             raise ValueError("Risk model returned nonfinite weights")
         if self._target_cap is not None:
@@ -1917,6 +1927,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             instruments=instruments,
             periods_per_year=getattr(self.portfolio_data, "periods_per_year", 252),
             benchmark_returns=benchmark_returns,
+            **self._rebalance_limits(close_prices),
         )
         executor = TargetWeightOrderExecutor(
             target_weights=target_weights,
@@ -2009,6 +2020,47 @@ class Backtester(SDKClientMixin, ReportingMixin):
 
                 self.blotter = Blotter()
             self.blotter.record_engine_orders(self.fill_engine.order_history)
+
+    def _rebalance_limits(self, prices: pd.DataFrame) -> dict[str, Any]:
+        from backtester.risk.base import RiskModelChain
+        from backtester.risk.position_limit import PositionLimitModel
+
+        risk = getattr(self, "pre_trade_risk", None)
+        model = getattr(self, "_risk_model", None)
+        overlays = list(model) if isinstance(model, RiskModelChain) else [model]
+        limits = [m for m in overlays if isinstance(m, PositionLimitModel)]
+
+        def smallest(*values: float | None) -> float | None:
+            return min((v for v in values if v is not None and np.isfinite(v)), default=None)
+
+        margin = getattr(risk, "max_margin_utilization", None)
+        rates = None
+        if margin is not None:
+            for symbol in prices:
+                spec = self._contract_spec(str(symbol))
+                if spec.margin > 0:
+                    if rates is None:
+                        rates = pd.DataFrame(1.0, index=prices.index, columns=prices.columns)
+                    unit = pd.Series(
+                        [
+                            spec.notional(1.0, p) if np.isfinite(p) and p else np.nan
+                            for p in prices[symbol].ffill()
+                        ],
+                        index=prices.index,
+                    )
+                    rates[symbol] = (spec.margin / unit).fillna(1.0)
+        return dict(
+            max_position_size=smallest(
+                getattr(self, "_target_cap", None),
+                getattr(risk, "max_position_size", None),
+                *(m.max_weight for m in limits),
+            ),
+            max_gross_leverage=smallest(
+                getattr(risk, "max_gross_leverage", None), *(m.max_total_leverage for m in limits)
+            ),
+            max_margin_utilization=margin,
+            margin_rates=rates,
+        )
 
     def _contract_spec(self, instrument: str) -> ContractSpec:
         key = str(instrument).upper()
@@ -2330,6 +2382,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             self._rebalance_policy,
             cash_yield_annual=self.cash_yield_annual,
             periods_per_year=getattr(self.portfolio_data, "periods_per_year", 252),
+            **self._rebalance_limits(close),
         )
         actual_weights, rebal_flags = engine.run(
             target_weights_inv,

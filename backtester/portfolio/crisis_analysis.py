@@ -94,6 +94,9 @@ class CrisisPeriodResult:
     # relative
     excess_return: float | None = None
     beta_during: float | None = None
+    coverage_sessions: int = 0
+    expected_sessions: int = 0
+    benchmark_reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items()}
@@ -186,12 +189,15 @@ def _analyze_period(
         end = end.tz_localize(None)
 
     strat = strategy_returns.loc[start:end].dropna()
+    strat = strat[strat.index > start]
+    expected = pd.bdate_range(start, end, inclusive="right")
     if len(strat) < 2:
         return None  # no overlap
 
     bench = None
     if benchmark_returns is not None:
         bench = benchmark_returns.loc[start:end].dropna()
+        bench = bench[bench.index > start]
         if not bench.index.equals(strat.index):
             bench = None
 
@@ -200,6 +206,15 @@ def _analyze_period(
 
     result = CrisisPeriodResult(
         name=period.name,
+        coverage_sessions=len(strat),
+        expected_sessions=len(expected),
+        benchmark_reason=(
+            "No benchmark supplied"
+            if benchmark_returns is None
+            else "Benchmark sessions differ"
+            if bench is None
+            else None
+        ),
         category=period.category,
         start=period.start.strftime("%Y-%m-%d"),
         end=period.end.strftime("%Y-%m-%d"),
@@ -307,7 +322,8 @@ def compute_crisis_analysis(
             }
         )
 
-    strat_returns = [r.strategy_return for r in results]
+    complete = [r for r in results if r.coverage_sessions == r.expected_sessions]
+    strat_returns = [r.strategy_return for r in complete]
     positive = [r for r in strat_returns if r > 0]
 
     return {
@@ -315,8 +331,8 @@ def compute_crisis_analysis(
         "details": details,
         "overlapping_count": len(results),
         "total_defined": len(periods),
-        "avg_crisis_return": float(np.mean(strat_returns)) if strat_returns else 0.0,
-        "worst_crisis": results[int(np.argmin(strat_returns))].name if strat_returns else "N/A",
-        "best_crisis": results[int(np.argmax(strat_returns))].name if strat_returns else "N/A",
+        "avg_crisis_return": float(np.mean(strat_returns)) if strat_returns else None,
+        "worst_crisis": complete[int(np.argmin(strat_returns))].name if strat_returns else "N/A",
+        "best_crisis": complete[int(np.argmax(strat_returns))].name if strat_returns else "N/A",
         "crisis_hit_rate": len(positive) / len(strat_returns) * 100 if strat_returns else 0.0,
     }

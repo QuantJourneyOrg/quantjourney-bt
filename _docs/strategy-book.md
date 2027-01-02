@@ -1,6 +1,6 @@
 Tags: backtester, strategy-book
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -12,9 +12,11 @@ For mixed inputs, specify the type by sleeve. Do not infer the type from small v
 
 ## Align the accounts
 
-The book restricts dates to the common observable lifetime. Inside that interval, it carries an absent sleeve observation forward.
-This produces a zero return for an absent date after the first common observation. Explicit missing values cause an error.
-For return inputs, include a prior baseline date. The first value establishes the starting level and contributes no book return. Check calendars and data outages before you accept that assumption.
+The book uses the common lifetime. It keeps the last value for accounting when a sleeve has no observation.
+The book cannot trade that sleeve until it receives a new value. The next return covers the gap.
+For return inputs, the book invests before the first return. Do not remove the first return.
+For NAV inputs, the first value establishes the base. Explicit missing values in the source cause an error.
+To permit short sleeves, set `allow_short=True`. Set `max_total_leverage` to the approved gross limit.
 A target set at the close applies to the next period. Include costs at the correct level.
 A sleeve can already include commissions. A book cost model prices transfers between sleeves.
 
@@ -42,7 +44,14 @@ The book combines series. It cannot infer offsetting orders in the same security
 
 [Implementation](../backtester/portfolio/book.py) · [Related checks](../tests/test_strategy_book.py)
 
+A fixed allocation applies before the first supplied return.
+For dated weights, only an earlier instruction can earn the first return.
+If the first instruction arrives at the first close, the opening balance stays in cash.
+The new allocation applies to the next interval.
+
 ## Changelog
+
+- 2027-01-02 — Protect frozen sleeves and the opening return — ADR-431.
 
 - 2026-12-30 — Document strategy book in source version 0.20.0 — f80bf97.
 
