@@ -299,11 +299,12 @@ class ObservationBacktester(Backtester):
         self._observation_calls.append(self._observation_data.provenance(aligned))
         return aligned
 
-    async def run_strategy(self) -> None:
+    async def run_strategy(self) -> Any:
         self._observation_calls = []
-        await super().run_strategy()
+        result = await super().run_strategy()
         if not self._observation_calls:
             raise ValueError("Observation strategy must call observations_at")
+        return result
 
     async def _generate_strategy_analysis(self) -> None:
         synthetic = self._observation_data.synthetic or self._sample_price_mode

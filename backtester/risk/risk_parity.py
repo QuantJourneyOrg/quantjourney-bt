@@ -11,15 +11,8 @@ solution satisfies::
 
     w_i * (Σ w)_i  =  constant  ∀ i
 
-We use the standard iterative algorithm:
-
-1. Start with inverse-vol weights.
-2. Compute marginal risk contribution.
-3. Scale each weight inversely to its marginal contribution.
-4. Renormalise.
-5. Repeat until convergence.
-
-This converges in 5–15 iterations for typical 5–20 asset portfolios.
+The solver uses damped Newton steps on the correlation matrix.
+It verifies the normalized risk contributions before returning weights.
 
 Copyright (c) 2026 QuantJourney.
 Licensed under the Apache License 2.0.
@@ -47,7 +40,7 @@ class RiskParityModel(RiskModel):
     max_iter : int
         Maximum iterations for the ERC solver.
     tol : float
-        Convergence tolerance on weight change.
+        Maximum absolute error in each normalized risk contribution.
     rebalance_freq : str
         How often to recompute (default: monthly).
     """
@@ -62,7 +55,7 @@ class RiskParityModel(RiskModel):
             raise ValueError("lookback must be at least 2")
         if self.max_iter < 1:
             raise ValueError("max_iter must be positive")
-        if self.tol <= 0:
+        if not np.isfinite(self.tol) or self.tol <= 0:
             raise ValueError("tol must be positive")
 
     def adjust(
@@ -83,7 +76,9 @@ class RiskParityModel(RiskModel):
             is_rescore = pd.Series(True, index=weights.index)
         else:
             periods = pd.Series(
-                weights.index.to_period(
+                pd.DatetimeIndex(weights.index)
+                .tz_localize(None)
+                .to_period(
                     {"BMS": "M", "W-MON": "W", "MS": "M", "QS": "Q"}.get(self.rebalance_freq, "M")
                 ),
                 index=weights.index,
@@ -121,7 +116,7 @@ class RiskParityModel(RiskModel):
                 # the solution. This preserves long/short intent while making
                 # risk contributions consistent with the signed portfolio.
                 signs = np.sign(row_w[active_mask])
-                cov = sub_returns.mul(signs, axis=1).cov().values
+                cov = sub_returns.mul(signs, axis=1).dropna().cov().values
                 rp_w = self._solve_erc(cov, n_active)
 
                 # Build full weight vector
@@ -147,35 +142,57 @@ class RiskParityModel(RiskModel):
 
         Returns weight vector (sums to 1, all positive).
         """
-        # Start with inverse-vol
-        diag = np.diag(cov)
-        diag = np.maximum(diag, 1e-12)
-        w = 1.0 / np.sqrt(diag)
-        w = w / w.sum()
+        cov = np.asarray(cov, dtype=float)
+        if (
+            n < 1
+            or cov.shape != (n, n)
+            or not np.isfinite(cov).all()
+            or (cov.diagonal() <= 0).any()
+        ):
+            raise ValueError("ERC requires finite covariance and positive variances")
+        vol = np.sqrt(cov.diagonal())
+        corr = cov / vol[:, None] / vol[None, :]
+        if (
+            not np.allclose(corr, corr.T, rtol=0, atol=1e-12)
+            or np.linalg.eigvalsh(corr).min() < -1e-10
+        ):
+            raise ValueError("ERC requires symmetric positive semidefinite covariance")
 
-        for _ in range(self.max_iter):
-            sigma_w = cov @ w
-            # Marginal risk contribution
-            mrc = w * sigma_w
-            total_risk = mrc.sum()
-
-            if total_risk < 1e-16:
-                return np.ones(n) / n
-
-            # Target: each contributes 1/n of total risk
-            target_rc = total_risk / n
-
-            # Scale inversely to deviation from target
-            adj = np.where(mrc > 1e-16, target_rc / mrc, 1.0)
-            w_new = w * adj
-            w_new = np.maximum(w_new, 1e-10)
-            w_new = w_new / w_new.sum()
-
-            if np.max(np.abs(w_new - w)) < self.tol:
-                return w_new
-            w = w_new
-
-        return w
+        # Solve x * (corr @ x) = 1. Scaling by volatility conditions the system.
+        x = np.ones(n)
+        for step in range(self.max_iter + 1):
+            marginal = corr @ x
+            contributions = x * marginal
+            variance = contributions.sum()
+            if variance > 0 and np.max(np.abs(contributions / variance - 1 / n)) <= self.tol:
+                w = x / vol
+                w /= w.sum()
+                realized = w * (cov @ w)
+                if (
+                    realized.sum() > 0
+                    and np.max(np.abs(realized / realized.sum() - 1 / n)) <= self.tol
+                ):
+                    return w
+            if step == self.max_iter or variance <= 0:
+                break
+            grad = marginal - 1 / x
+            delta = np.linalg.solve(corr + np.diag(1 / x**2), grad)
+            # Backtrack on the convex log-barrier objective. Keep all holdings positive.
+            scale = 1.0
+            while scale > 1e-14:
+                trial = x - scale * delta
+                if (trial > 0).all() and (
+                    0.5 * (trial @ corr @ trial - variance) - np.log(trial / x).sum()
+                    <= -1e-4 * scale * (grad @ delta) + 1e-14 * n
+                ):
+                    x = trial
+                    break
+                scale *= 0.5
+            else:
+                break
+        raise ValueError(
+            f"ERC did not converge within {self.max_iter} iterations (tolerance {self.tol})"
+        )
 
     def __repr__(self) -> str:
         return f"RiskParityModel(lookback={self.lookback}, freq={self.rebalance_freq})"

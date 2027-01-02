@@ -2,7 +2,7 @@
 
 Backtest technical and fundamental strategies in Python. Rank stocks across a universe, set portfolio weights or simulate individual orders. Test the rules on unseen dates with walk-forward validation.
 
-Source version: **0.20.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
+Source version: **0.21.0**. [Install the library](#install) or [run W01 offline](#reproducible-demo-without-api-key).
 Current PyPI release: [**0.20.0**](https://pypi.org/project/quantjourney-bt/0.20.0/).
 
 For daily equity orders, use raw prices and explicit splits, dividend payments, delisting proceeds and historical membership. You can also set debit interest, short borrow rates and a maintenance margin rule. See [daily equity accounting](_docs/local-csv.md#raw-equity-order-accounts). These options require the Python execution simulator.
@@ -268,6 +268,8 @@ Use [quarterly validation](_docs/cross-sectional.md#check-a-quarterly-study) to 
 Check the account against the base run. Compare different holding counts and cash reserves.
 For each test year, the engine selects parameters from earlier data.
 
+- [Full research](_docs/research-report.md) compares execution, portfolio risk and parameter trials. Call `await result.research(profile="full")` on a successful run. Use `report.export_json("report.json")` to save the evidence.
+- [Risk parity](_docs/risk-management.md#verify-equal-risk-contributions) checks risk shares before it returns an allocation.
 - [Validation](backtester/research/validation.py) saves training windows, parameter choices, test returns and order history.
 - [Capacity](backtester/research/capacity.py) estimates trading costs for each account size from prior volume and volatility.
 - [Analysis](backtester/research/analysis.py) checks fills and portfolio balances and measures uncertainty against a benchmark.
@@ -498,6 +500,7 @@ The examples use test fixtures or illustrative inputs. They do not report invest
 | Portfolios | [Combine strategy accounts in one book](_docs/strategy-book.md) |
 | Contracts | [Convert instrument quantities to exposure](_docs/contract-specifications.md) |
 | Metrics | [Check performance ratios and turnover](_docs/performance-metrics.md) |
+| Research | [Test a completed account and export JSON](_docs/research-report.md) |
 | Reports | [Choose a report frequency and save evidence](_docs/reporting.md) |
 | Data | [Check the input calendar and price basis](_docs/data-validation.md) |
 

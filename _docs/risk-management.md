@@ -1,6 +1,6 @@
 Tags: backtester, risk-management
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -40,7 +40,22 @@ A cash buffer reduces target exposure. It cannot guarantee the next opening pric
 
 [Implementation](../backtester/risk/pre_trade.py) · [Related checks](../tests/test_weight_order_execution.py)
 
+## Verify equal risk contributions
+
+The risk parity model uses a common set of complete returns for the active instruments.
+It applies each position sign before it estimates covariance. It solves for positive weight magnitudes.
+A damped Newton step limits changes to the estimates. The model then restores signs and gross exposure.
+For each instrument, divide its contribution to variance by total variance.
+Each share must differ from one divided by the instrument count by at most `tol`.
+The default tolerance is 0.00000001. It applies to risk shares, not changes in weights.
+
+Invalid covariance or failure to converge raises `ValueError`. Check the return history and inactive instruments first.
+Do not use the last iteration as an allocation. Earlier W19 results can change.
+Compare runs on identical prices with the [research report](research-report.md).
+
 ## Changelog
+
+- 2027-01-02 — Verify equal risk contributions in 0.21.0 — ADR-431.
 
 - 2026-12-30 — Document risk management in source version 0.20.0 — f80bf97.
 

@@ -1,5 +1,12 @@
 # QuantJourney Backtester Changelog
 
+## 0.21.0 - 2027-01-02
+
+- Return a result from successful runs. Add an optional [daily research report](_docs/research-report.md) with JSON export, drawdowns, crisis analysis, benchmark comparisons and threshold checks.
+- Add fast weight replay checks for execution delays, costs, volume participation, alternative allocations and risk contributions. Compare a separate next-open account when supplied.
+- Use supplied trials for selection and walk-forward checks. Exclude a declared holdout from selection and permutation tests.
+- Verify [risk parity](_docs/risk-management.md#verify-equal-risk-contributions) against normalized contributions. Reject invalid covariance and unconverged solutions. W19 allocations can change.
+
 ## 0.20.0 - 2026-12-30
 
 - Charge daily equity accounts for debit balances and short positions at explicit annual rates. Schedule liquidation after a maintenance breach. Report positions that remain open.

@@ -1,6 +1,6 @@
 Tags: backtester, reporting
 Created: 2026-12-30
-Updated: 2026-12-30
+Updated: 2027-01-02
 ADRs: ADR-431
 Repos: quantjourney-bt
 
@@ -44,7 +44,15 @@ Check `QJ_NO_REPORTS` if files are missing. When active, this setting disables r
 
 [Implementation](../backtester/reporting_frequency.py) · [Related checks](../tests/test_portfolio_plots.py)
 
+## Inspect a completed account
+
+Save the return value from `await strategy.run_strategy()` before you start another run.
+Use [the research report](research-report.md) for execution comparisons, selection tests and a JSON export.
+This separate calculation also works when you turn off plots.
+
 ## Changelog
+
+- 2027-01-02 — Inspect a completed account in 0.21.0 — ADR-431.
 
 - 2026-12-30 — Document reporting in source version 0.20.0 — f80bf97.
 

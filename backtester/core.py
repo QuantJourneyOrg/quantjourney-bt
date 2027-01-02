@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from backtester.portfolio.instr_data import InstrumentData
     from backtester.portfolio.portf_data import PortfolioData
     from backtester.portfolio.weight_cost import WeightCostBreakdown
+    from backtester.research.report import RunResult
     from backtester.universe import Universe
 
 # ---------------------------------------------------------------------------
@@ -2460,7 +2461,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
     # Main Entry Point
     # ─────────────────────────────────────────────────────────────────
 
-    async def run_strategy(self) -> None:
+    async def run_strategy(self) -> "RunResult | None":
         """
         Run the full cloud backtesting pipeline:
           1. Authenticate + fetch data from API
@@ -2501,7 +2502,7 @@ class Backtester(SDKClientMixin, ReportingMixin):
             MissingCredentialsError.reraise_if_required(e)
             if self._strict_data_fetch or self._local_data_input is not None:
                 raise
-            return
+            return None
         self._timings["data_fetch_seconds"] = time.perf_counter() - stage_started
 
         stage_started = time.perf_counter()
@@ -2541,3 +2542,6 @@ class Backtester(SDKClientMixin, ReportingMixin):
             f"total={self._timings.get('total_seconds', 0.0):.2f}s"
         )
         logger.info(f"═══ Cloud Strategy {self.strategy_name} completed ═══")
+        from backtester.research.report import RunResult
+
+        return RunResult(self)

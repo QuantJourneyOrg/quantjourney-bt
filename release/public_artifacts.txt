@@ -227,6 +227,7 @@ both backtester/research/analysis.py
 both backtester/research/audit.py
 both backtester/research/experiments.py
 both backtester/research/capacity.py
+both backtester/research/report.py
 both backtester/research/validation.py
 both backtester/research/evaluation.py
 both backtester/walkforward/statistics/parameter_topology.py
@@ -295,6 +296,7 @@ sdist _docs/strategy-book.md
 sdist _docs/contract-specifications.md
 sdist _docs/performance-metrics.md
 sdist _docs/reporting.md
+sdist _docs/research-report.md
 sdist _docs/data-validation.md
 sdist strategies/fundamentals/__init__.py
 sdist strategies/example_weights_42_cross_sectional_quality.py
