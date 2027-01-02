@@ -2531,3 +2531,29 @@ def test_unavailable_sharpe_cannot_promote_a_fold(score, expected):
         assert all(v.signal == expected for v in verdicts)
         if expected == "yellow":
             assert all("unverified" in v.description for v in verdicts)
+
+
+@pytest.mark.parametrize("mode,route", [("orders", "fast"), ("weights", "orders")])
+@pytest.mark.parametrize("fee_model", ["zero", "fixed"])
+@pytest.mark.parametrize("spread,profile", [(0, "zero"), (2, "fixed_bps")])
+def test_order_cost_profile_includes_fixed_slippage(mode, route, fee_model, spread, profile):
+    from backtester import Backtester
+    from backtester.execution.commission import FixedBpsCommission, ZeroCommission
+    from backtester.execution.slippage import FixedBpsSlippage, OrderSide
+
+    settings = dict(
+        execution_mode=mode,
+        weight_execution=route,
+        backtest_period={"start": "2026-01-05", "end": "2026-01-09"},
+        commission_scheme=ZeroCommission() if fee_model == "zero" else FixedBpsCommission(bps=0),
+        slippage_model=FixedBpsSlippage(bps=spread),
+    )
+    bt = Backtester(**settings, cost_profile=profile)
+    assert bt.fill_engine.commission.compute(100, 100, 10000) == 0
+    assert bt.fill_engine.slippage.compute(100, 1, OrderSide.BUY, None) == pytest.approx(
+        100 + spread / 100
+    )
+    assert bt._build_run_metadata()["cost_profile"] == profile
+    other = "fixed_bps" if profile == "zero" else "zero"
+    with pytest.raises(ValueError, match="cost_profile"):
+        Backtester(**settings, cost_profile=other)

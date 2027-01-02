@@ -2,6 +2,7 @@
 
 ## 0.23.0 - 2027-01-02
 
+- Permit positive fixed slippage with zero commission. Require the zero profile when both fixed costs are zero.
 - Mark fold verdicts as unverified when the out-of-sample Sharpe ratio is missing, invalid or not finite. Include efficiency in the loss check.
 - Check each bracket and the number of risk decisions before submitting any part of a batch.
 - Round calculated percentage exits to the contract tick. Reject explicit prices between ticks.

@@ -59,7 +59,17 @@ A conflicting fixed fee or slippage model causes an error.
 For a different schedule, supply the weight cost model or the order commission scheme.
 Check `cost_profile` and `bps`. A custom model can have no single rate.
 
+## Commission and fixed slippage in 0.23.0
+
+A zero commission does not always mean a zero execution cost.
+For orders with zero commission and positive fixed slippage, use `cost_profile="fixed_bps"`.
+For zero commission and zero slippage, use `cost_profile="zero"`.
+The order fee field `bps` records commission. The run manifest records slippage separately.
+The default commission remains one basis point if you omit the commission scheme and use the standard profile.
+
 ## Changelog
+
+- 2027-01-02 — Distinguish paid slippage from zero execution costs — ADR-431.
 
 - 2027-01-02 — Document cost settings in the local candidate — ADR-431.
 

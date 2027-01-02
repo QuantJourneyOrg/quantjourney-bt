@@ -695,22 +695,28 @@ class Backtester(SDKClientMixin, ReportingMixin):
         if execution_mode == "orders" or weight_execution == "orders":
             from backtester.execution import FillEngine
             from backtester.execution.commission import FixedBpsCommission, ZeroCommission
-            from backtester.execution.slippage import NoSlippage
+            from backtester.execution.slippage import FixedBpsSlippage, NoSlippage
 
             if commission_scheme is None:
                 commission_scheme = (
                     ZeroCommission() if cost_profile == "zero" else FixedBpsCommission(bps=1)
                 )
-            free = isinstance(commission_scheme, ZeroCommission) or (
+            zero_fee = isinstance(commission_scheme, ZeroCommission) or (
                 isinstance(commission_scheme, FixedBpsCommission)
                 and commission_scheme.bps == 0
                 and commission_scheme.min_per_order == 0
             )
-            if free != (cost_profile == "zero") or (
-                free and slippage_model is not None and not isinstance(slippage_model, NoSlippage)
+            zero_slippage = (
+                slippage_model is None
+                or isinstance(slippage_model, NoSlippage)
+                or (isinstance(slippage_model, FixedBpsSlippage) and slippage_model.bps == 0)
+            )
+            paid_spread = isinstance(slippage_model, FixedBpsSlippage) and slippage_model.bps > 0
+            if (cost_profile == "zero" and not (zero_fee and zero_slippage)) or (
+                cost_profile != "zero" and zero_fee and not paid_spread
             ):
                 raise ValueError("Commission, slippage and cost_profile disagree")
-            if not free and not isinstance(commission_scheme, FixedBpsCommission):
+            if not zero_fee and not isinstance(commission_scheme, FixedBpsCommission):
                 self.cost_profile = type(commission_scheme).__name__
             self.fill_engine = FillEngine(
                 slippage=slippage_model,
